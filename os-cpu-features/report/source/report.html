@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACS Report 4: Advanced OS and CPU Feature Exploration</title>
+<style>
+  @page { size: 8.5in 11in; margin: 1in; }
+  body { font-family: "Liberation Serif", "Times New Roman", serif; font-size: 12pt; line-height: 1.35; }
+  p { text-indent: 0.5in; margin: 0 0 10pt 0; text-align: left; }
+  p.noindent { text-indent: 0; }
+  h1 { font-family: "Liberation Sans", Arial, sans-serif; font-size: 20pt; font-weight: normal; margin: 18pt 0 10pt 0; }
+  h2 { font-family: "Liberation Sans", Arial, sans-serif; font-size: 15pt; font-weight: normal; margin: 14pt 0 8pt 0; }
+  .title { font-family: "Liberation Sans", Arial, sans-serif; font-size: 26pt; text-align: center; text-indent: 0; margin-top: 3in; }
+  .author { font-family: "Liberation Sans", Arial, sans-serif; font-size: 13pt; text-align: center; text-indent: 0; color: #555555; margin-top: 30pt; }
+  .toc1 { text-indent: 0; font-weight: bold; margin: 0 0 6pt 0; font-size: 11pt; }
+  .toc2 { text-indent: 0; margin: 0 0 6pt 0.5in; font-size: 11pt; }
+  .caption { font-family: "Liberation Sans", Arial, sans-serif; font-size: 10pt; text-indent: 0; margin: 4pt 0 14pt 0; }
+  table { border-collapse: collapse; margin: 6pt 0 12pt 0; font-size: 10.5pt; }
+  td, th { border: 1px solid #000000; padding: 2pt 5pt; vertical-align: top; }
+  th { font-weight: bold; text-align: left; }
+  .brk { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<p class="title">Advanced OS and CPU Feature Exploration</p>
+<p class="author">Ethan Katz</p>
+
+<h1 class="brk">Table of Contents</h1>
+<p class="toc1">Introduction</p>
+<p class="toc1">SMT Interference</p>
+<p class="toc2">Slowdown Matrix</p>
+<p class="toc2">SMT-Specific Penalty</p>
+<p class="toc2">SMT Yield</p>
+<p class="toc1">Transparent Huge Pages</p>
+<p class="toc2">Translation Reach</p>
+<p class="toc2">First-Touch Cost</p>
+<p class="toc2">Memory Bloat</p>
+<p class="toc1">Interaction: SMT × Huge Pages</p>
+<p class="toc2">Victim Latency by Neighbour</p>
+<p class="toc2">Translation Interference Isolated</p>
+<p class="toc1">AI-Resilience Checkpoint</p>
+<p class="toc2">The Unpinned Co-Runner</p>
+<p class="toc2">The Frequency Confound</p>
+<p class="toc1">Conclusion</p>
+<p class="toc1">Honest AI Usage</p>
+
+<h1 class="brk">Introduction</h1>
+<p>Modern processors give the operating system knobs that change performance without changing a
+line of application code. This report goes deep on two of them, simultaneous multithreading (SMT,
+Intel's Hyper-Threading) and transparent huge pages (THP), and then studies how they interact: a
+hyperthread shares its core's TLBs with its sibling, so the page size one thread uses could
+change how much it suffers from the other.</p>
+<p>The test system is a ThinkPad X1 Carbon Gen 13 with an Intel Core Ultra 7 255U, running Ubuntu
+24.04 (Linux 6.17) with g++ 13.3 (-O2 -march=native). Only CPUs 0 to 3 and 12 to 13 were available
+to my shell. CPUs 0 and 1 are the two hyperthreads of one P-core and CPUs 2 and 3 the two of
+another, which I read from sysfs rather than assuming from the numbering. The two hyperthreads of
+a core share its execution ports, its 48 KiB L1D, its 2 MiB L2 and its TLBs; different P-cores
+share only the 12 MiB L3, memory and the power budget. The machine has one NUMA node, so the
+NUMA options from the feature menu don't apply here. Transparent huge pages are in madvise mode,
+so each benchmark buffer can ask for 2 MiB pages (MADV_HUGEPAGE) or explicitly refuse them
+(MADV_NOHUGEPAGE) without root.</p>
+<p>As in the earlier projects, hardware counters were blocked (perf_event_paranoid = 4, no perf
+build for this kernel, and every perf_event_open probe returned "Permission denied"). Instead I
+used OS statistics: page faults and involuntary context switches from getrusage, AnonHugePages and
+Rss from /proc/self/smaps_rollup, the CPU each thread actually ran on from sched_getcpu, and the
+core clock from scaling_cur_freq sampled every 10 ms. I designed each experiment so that only
+one thing changes between the runs being compared, which lets timing stand in for the missing
+miss counts.</p>
+<p>Almost everything uses one benchmark. A victim thread does a fixed amount of work on CPU 0 and
+is timed. An optional aggressor thread runs the whole time on the sibling hyperthread (CPU 1), on
+the other P-core (CPU 2), or wherever the scheduler puts it, and counts how much work it gets done
+in the same window. A third thread on CPU 13 samples the clock. The kernels are an ALU loop (eight
+independent integer chains, no memory), a dependent pointer chase, and a sequential stream. I ran
+everything on battery with the governor at powersave and the power preference at "power", which I
+left alone; the busy P-core clock sat near 1.9 GHz. Every configuration ran five times with the
+configurations interleaved, plots show medians with interquartile-range whiskers, and every
+huge-page buffer was checked for actual huge-page backing (all 853 of them were fully backed).</p>
+
+<h1>SMT Interference</h1>
+<table>
+<tr><th>Question</th><td>What does sharing a physical core with another thread cost, and which shared resource causes it?</td></tr>
+<tr><th>Hypothesis</th><td>Port-bound work suffers from any busy sibling; cache-resident work suffers when the sibling pushes the shared L1D or L2 past capacity; the same aggressor on another core does almost nothing.</td></tr>
+<tr><th>Design</th><td>5 victims (ALU, 16 KiB chase, 1 MiB chase, 64 MiB chase, 256 MiB stream) × 5 aggressors (ALU, 16 KiB, 1 MiB and 256 MiB streams, 64 MiB chase) × {sibling, other P-core}, plus solo. 55 configurations × 5 trials.</td></tr>
+<tr><th>Controlled</th><td>Victim pinned to CPU 0 (migration checked), fixed work per run, same seeds, huge pages on every buffer so translation is not a factor, aggressor warmed up and running before the victim's timer starts.</td></tr>
+<tr><th>Metrics</th><td>Victim ns per unit of work, aggressor ns per unit over the same window, both clocks, context switches.</td></tr>
+<tr><th>Failure mode</th><td>A second busy core changes the clock, so a slowdown gets blamed on SMT when it is really frequency. The other-core placement is the control for that.</td></tr>
+</table>
+
+<h2>Slowdown Matrix</h2>
+<p>Figure A shows each victim's time divided by its solo time. The right-hand panel is the
+control: with the aggressor on the other P-core, almost every cell stays between 0.95 and 1.14.
+The one exception is two 256 MiB streams (1.50), which compete for memory bandwidth no matter
+where they run. So nearly everything in the left-hand panel comes from sharing a core.</p>
+<p>The sibling column tells a clear story by resource. The ALU victim loses about 43% of its speed
+(1.72 to 1.78×) to any sibling that keeps issuing instructions, even one streaming a tiny 16 KiB
+buffer, because both threads fight over the same execution ports. The 16 KiB chase doesn't care
+about a 16 KiB sibling stream (0.99×, since 32 KiB still fits the 48 KiB L1D) but slows down 3.1 to
+3.2× when the sibling streams 1 MiB or chases 64 MiB through the same L1D. Its time per load then
+matches the solo 1 MiB chase, so its lines are being pushed out to L2. The 1 MiB chase in turn
+barely notices a 1 MiB sibling stream (1.17×, both fit the 2 MiB L2) but slows down 3.8 to 4.7×
+when the sibling sweeps 64 to 256 MiB through the shared L2.</p>
+<p>Two cells don't fit the simple picture. The ALU victim slows down most (2.85×) next to a
+DRAM-streaming sibling that hardly executes anything. My guess is that the stalled thread's
+waiting instructions and outstanding misses fill shared scheduler and load-buffer entries, but
+without counters I can't confirm it. And the DRAM-bound chase victim got faster next to most
+siblings (0.82 to 0.96×), which turns out to be a clock effect covered in the checkpoint
+section.</p>
+<p class="noindent"><img src="PLOTS/1a_smt_slowdown_heatmap.png" width="624"></p>
+<p class="caption">Figure A. Victim slowdown relative to running alone, with the aggressor on the
+sibling hyperthread (left) and on another P-core (right). Median of 5 trials.</p>
+
+<h2>SMT-Specific Penalty</h2>
+<p>Figure B divides the sibling result by the other-core result for each pair. Dividing by the
+other-core run instead of the solo run cancels out whatever both placements share (L3, DRAM
+bandwidth, package power), which leaves only the cost of sharing a core. The ranking is the same
+as in Figure A: up to 4.7× for an L2-resident victim next to a memory-sweeping sibling, about 3×
+for an L1-resident one next to anything that leaves L1, and about 1.75× for port-bound work. For
+the 64 MiB chase victim the ratio is below 1, which is the clock effect again.</p>
+<p class="noindent"><img src="PLOTS/1b_smt_specific_penalty.png" width="624"></p>
+<p class="caption">Figure B. Victim time with the aggressor on the sibling divided by the time
+with the same aggressor on another P-core.</p>
+
+<h2>SMT Yield</h2>
+<p>The other side of SMT is throughput. Figure C runs two copies of the same kernel together and
+adds up both threads' rates. Two ALU threads on one core deliver only 1.13× the work of one,
+compared with 1.96× on two cores, because the kernel already keeps most integer ports busy. Two
+DRAM chases on one core deliver 1.90×, slightly more than on two separate cores (1.73×): a chase
+spends nearly all its time waiting on memory, which is exactly the idle time a second hyperthread
+fills. Two 256 MiB streams on one core are slower together than one alone (0.95×), since one
+stream already saturates the core's miss handling and prefetching. SMT pays off for
+latency-bound work and does nothing, or worse, for work that already saturates a shared
+resource.</p>
+<p class="noindent"><img src="PLOTS/1c_smt_yield.png" width="560"></p>
+<p class="caption">Figure C. Combined throughput of two copies of a kernel, relative to one copy
+alone, on SMT siblings versus on two P-cores.</p>
+
+<h1>Transparent Huge Pages</h1>
+<table>
+<tr><th>Question</th><td>How much address-translation time do 2 MiB pages remove, and what do they cost?</td></tr>
+<tr><th>Hypothesis</th><td>With 4 KiB pages, time per load steps up once the page count passes the TLB reach even while the data stays in cache, and huge pages remove that step. In exchange each huge-page fault costs far more and sparse memory gets inflated.</td></tr>
+<tr><th>Design</th><td>(a) One random line per 4 KiB slot, 16 to 65,536 slots, 4 KiB vs THP, alone on CPU 0. (b) First touch of 8 to 512 MiB with every touch timed separately. (c) Sparse touch of 512 MiB at strides from 4 KiB to 2 MiB.</td></tr>
+<tr><th>Controlled</th><td>Identical data, access order and seed for both page sizes, so the gap is translation only. Fresh mapping for every fault run.</td></tr>
+<tr><th>Metrics</th><td>ns per load, per-touch latency percentiles, total touch time, minor faults, Rss and AnonHugePages growth.</td></tr>
+<tr><th>Failure mode</th><td>madvise is only advice, so a "huge page" run could silently get 4 KiB pages. Every buffer's actual huge-page backing is recorded and checked.</td></tr>
+</table>
+
+<h2>Translation Reach</h2>
+<p>Figure D touches one 64-byte line in each 4 KiB slot. Data and access order are the same for
+both page sizes, so the gap between the curves is the cost of translation. Up to 64 slots (256 KiB
+of address space), both take 2.7 to 2.8 ns per load. At 128 slots the 4 KiB version jumps to 6.7
+ns while the huge-page version stays at 2.7 ns, 2.45× faster. Only 8 KiB of data is touched there,
+so this step has to be translation, and it fits a 64-entry first-level data TLB. From 512 KiB to
+128 MiB of span, 4 KiB pages stay 1.5 to 2.75× slower, and the gap grows from 4 ns to 27 ns per
+load as more lookups miss the second-level TLB and need page walks.</p>
+<p>The huge-page curve does step up once, at 4 MiB of span (3.6 to 8.2 ns), but that point
+touches 64 KiB of data, more than the 48 KiB L1D, so that step is a data-cache miss, not
+translation. At 256 MiB both versions slow down sharply and the clock dropped to 0.66 to 0.88 GHz,
+so that point mixes in DRAM and frequency effects. The TLB sizes marked on the plot are published
+values for this core family, not something I measured.</p>
+<p class="noindent"><img src="PLOTS/2a_thp_translation_reach.png" width="600"></p>
+<p class="caption">Figure D. Time per dependent load with 4 KiB pages and with 2 MiB huge pages as
+the address span grows (top), and the ratio between them (bottom).</p>
+
+<h2>First-Touch Cost</h2>
+<p>Huge pages also change what page faults cost. Figure E first-touches a fresh region one write
+per 4 KiB. For 512 MiB, 4 KiB pages take 131,072 faults and 316 ms, while huge pages take 256
+faults and 94 ms, 3.4× faster. But the time moves into rare long stalls. The median touch costs
+1.99 µs with 4 KiB pages (every touch is a fault) and 0.031 µs with huge pages (most touches
+aren't), yet the 99.9th percentile is 23 µs versus 345 µs. Each huge-page fault has to zero a full
+2 MiB, about 0.37 ms each. The 4 KiB maximum (642 µs) was actually higher than the huge-page
+maximum (424 µs). Memory wasn't tight (over 14 GiB available), so that single worst touch was
+probably a preemption, but I didn't measure the cause.</p>
+<p class="noindent"><img src="PLOTS/2b_thp_first_touch_cost.png" width="624"></p>
+<p class="caption">Figure E. Total first-touch time and fault counts by region size (left), and
+per-touch latency percentiles for a 512 MiB region (right).</p>
+
+<h2>Memory Bloat</h2>
+<p>Figure F writes one byte every stride across a 512 MiB region. With huge pages, all 512 MiB
+becomes resident no matter how sparse the touches, because every 2 MiB extent that gets touched
+is allocated and zeroed in full. With 4 KiB pages, resident memory shrinks with the stride, down to
+1 MiB at a 2 MiB stride, so huge pages use 512× more memory there. They are also slower once the
+use gets sparse: they win at a 4 KiB stride (94 vs 326 ms), but from a 16 KiB stride on, 4 KiB
+pages are faster, and at a 2 MiB stride it's 1.0 ms against 90.6 ms. Huge pages are worth it for
+memory that is used densely and long enough to pay back about 0.37 ms per 2 MiB, and a bad deal for
+sparse or short-lived allocations.</p>
+<p class="noindent"><img src="PLOTS/2c_thp_sparse_bloat.png" width="624"></p>
+<p class="caption">Figure F. Resident memory added (left) and time to touch (right) for sparse
+writes across a 512 MiB region.</p>
+
+<h1>Interaction: SMT × Huge Pages</h1>
+<table>
+<tr><th>Question</th><td>Can a sibling hyperthread's translation pressure alone slow a victim, and do huge pages protect it?</td></tr>
+<tr><th>Hypothesis</th><td>A 4 KiB-page victim slows down most when its own pages just fit the shared TLB alone but not together with a translation-heavy sibling. A huge-page victim and an aggressor on another core show nothing.</td></tr>
+<tr><th>Design</th><td>Victim: 8192 lines (512 KiB of data, fits in L2) spread over 128 to 8192 page slots (512 KiB to 32 MiB of span), 4 KiB pages or THP. Aggressor: a "TLB thrasher" of 8192 lines, one per 4 KiB slot over 32 MiB, in two versions that differ only in page size; an ALU sibling as a no-memory control. Each aggressor runs on the sibling or on the other core. 84 configurations × 5 trials.</td></tr>
+<tr><th>Controlled</th><td>The two thrasher versions touch the same lines, so their cache footprint is the same; only the number of translations differs (8192 vs 16).</td></tr>
+<tr><th>Metrics</th><td>Victim ns per load; per trial, the 4 KiB-thrasher time minus the THP-thrasher time.</td></tr>
+<tr><th>Failure mode</th><td>The huge-page thrasher runs faster (9 vs 25 ns per load) and so issues about 2.8× more loads. That makes it the heavier cache polluter, which biases the comparison against finding a translation effect, so any effect found is conservative.</td></tr>
+</table>
+
+<h2>Victim Latency by Neighbour</h2>
+<p>Figure G shows the raw victim times. On 4 KiB pages (left), the victim next to the 4 KiB
+thrasher on the sibling (orange) pulls away from every other line between 4 and 16 MiB of span,
+reaching 19.1 ns at 8 MiB against 14.2 ns next to the huge-page thrasher and 14.6 ns alone. The
+same 4 KiB thrasher on the other core (blue dashed) sits right on the solo line. On huge pages
+(right), the victim is flat at about 9 ns no matter which thrasher is next to it. Only the ALU
+sibling moves it, to about 10.3 ns at every span, which is the port sharing from Figure A and has
+nothing to do with translation.</p>
+<p class="noindent"><img src="PLOTS/3a_smt_x_thp_victim_latency.png" width="624"></p>
+<p class="caption">Figure G. Victim time per load against victim address span, for a 4 KiB-page
+victim (left) and a huge-page victim (right), by neighbour and placement.</p>
+
+<h2>Translation Interference Isolated</h2>
+<p>Figure H takes, for each trial, the victim's time next to the 4 KiB thrasher minus its time
+next to the huge-page thrasher. Since the two thrashers touch the same lines, what's left is the
+cost of the sibling's translations. For a 4 KiB victim on the sibling it's +10% at 512 KiB, 0% at
+2 MiB, +18% at 4 MiB, a peak of +32% (4.7 ns per load) at 8 MiB, +7% at 16 MiB and nothing at
+32 MiB. The other three curves (4 KiB victim with the thrasher on the other core, and the
+huge-page victim in either placement) stay within ±4%.</p>
+<p>The peak sits where the victim's own 2048 pages just fit the shared second-level TLB by
+themselves. Adding a sibling that pushes 8192 more 4 KiB translations through the same structure
+evicts the victim's entries, so it pays page walks it wouldn't pay alone. At 32 MiB the victim
+already misses the TLB on its own, so the sibling has nothing left to take away. The +10% at 512
+KiB suggests the first-level TLB is shared too, but the 0% at 2 MiB doesn't fit a simple capacity
+story, and I'm leaving it open. The practical takeaway is that on an SMT core, huge pages don't
+just speed a program up. They also protect it from its neighbour's TLB behaviour, which on this
+machine was worth up to a third of its run time.</p>
+<p class="noindent"><img src="PLOTS/3b_translation_interference.png" width="600"></p>
+<p class="caption">Figure H. Victim slowdown caused only by the aggressor's page size (4 KiB
+thrasher minus huge-page thrasher), labelled as a percentage of the victim's solo time.</p>
+
+<h1>AI-Resilience Checkpoint</h1>
+<p>When I first asked for an SMT interference benchmark, the obvious design was: time the victim
+alone, start it again with a co-runner (left to the scheduler, or with the whole process limited
+to CPUs 0 and 1), and call the ratio "SMT interference". That design looks reasonable and gives
+clean, low-variance numbers, so it's an easy one for an AI assistant to suggest and for me to
+accept. I actually ran the flawed version to show what goes wrong, instead of only arguing about
+it.</p>
+
+<h2>The Unpinned Co-Runner</h2>
+<p>Figure I pins the victim to CPU 0 and leaves the co-runner unpinned, 10 trials each for the
+two pairs with the biggest sibling effects. In all 20 runs the scheduler put the co-runner on
+CPU 13, a low-power E-core, for the entire timed window. The victim's times were then the same as
+running alone: 3.35 vs 3.31 ns per iteration for the ALU pair and 14.61 vs 14.66 ns per load for
+the TLB pair. The flawed design would conclude that SMT costs nothing, when pinning the co-runner
+to the real sibling shows 1.78× and 1.31×.</p>
+<p class="noindent"><img src="PLOTS/4a_unpinned_corunner_pitfall.png" width="624"></p>
+<p class="caption">Figure I. Victim time alone, with the co-runner pinned to the sibling or to
+another P-core, and with the co-runner unpinned (coloured by where it actually ran).</p>
+
+<h2>The Frequency Confound</h2>
+<p>The second flaw is comparing against the solo run at all. The two hyperthreads of a core share
+one clock, and on battery this laptop clocks a memory-stalled core way down. Figure J shows the
+victim's clock alone and with a busy ALU sibling. The DRAM chase ran at 550 MHz alone but 1878 MHz
+with a busy sibling, so it got faster (339 to 316 ns per load), and a sibling-vs-solo ratio would
+report negative interference. The 256 MiB stream showed the same thing, 1544 MHz alone against
+1899 MHz with the sibling busy.</p>
+<p>The corrected design, used in every earlier section, pins each thread individually and checks
+where it actually ran, takes the sibling CPU from sysfs instead of guessing it (on many machines
+the sibling of CPU n is n + N/2, not n + 1), always runs the same aggressor on another core of the
+same type and reports sibling divided by other core, and records the clock so that results driven
+by frequency are flagged instead of read as "SMT helps".</p>
+<p class="noindent"><img src="PLOTS/4b_frequency_by_placement.png" width="624"></p>
+<p class="caption">Figure J. Victim core frequency during the run, alone and with an ALU co-runner
+on the sibling or on another P-core.</p>
+
+<h1>Conclusion</h1>
+<p>Sharing a core with another hyperthread costs very different amounts depending on what the
+two threads compete for. Port-bound work lost about 43% of its speed to any busy sibling. Cache-resident
+work was fine until the sibling's footprint pushed the shared L1D or L2 past capacity, and then
+slowed down 3 to 4.7×. The same aggressors on another core almost never mattered. In throughput
+terms, SMT nearly doubled the work for latency-bound memory chasing (1.90×) but gave only 13% for
+port-bound code and nothing for bandwidth-bound streams.</p>
+<p>Huge pages cut translation cost by 1.5 to 2.75× once the address span passed 256 KiB and
+made first-touching dense memory 3.4× faster. The price is about 0.37 ms per fault and up to 512×
+more resident memory when memory is used sparsely. The two mechanisms interact: a sibling
+thrashing the TLB slowed a 4 KiB-page victim by up to 32%, peaking where the victim's pages just
+fit the shared TLB alone, while a huge-page victim was unaffected. On an SMT machine, huge pages
+also isolate a program from its neighbour.</p>
+<p>The main limitations are the missing hardware counters, so every claim about ports, cache
+eviction and TLB misses is inferred from carefully controlled timing; running on battery at about
+1.9 GHz with heavy downclocking under memory stalls; a background load average of about 6; and
+having only one P-core pair for the victim and its sibling. The checkpoint showed that the most
+natural way to measure SMT interference, an unpinned co-runner compared against a solo run, can
+report no interference or even a speed-up when the real cost is up to 1.8×.</p>
+
+<h1>Honest AI Usage</h1>
+<p>Claude (Anthropic, through Claude Code) did most of the hands-on work for this project. It
+checked what the machine supports (SMT topology, huge-page mode, counter access, NUMA) and chose
+the two mechanisms and the interaction to fit those limits. It wrote the benchmark code
+(smt_pair, thp_tradeoff and the shared helpers) and the run, analysis and plotting scripts, ran
+the experiments, and drafted the methodology document and this report. Every number comes from
+the raw CSV files through the analysis scripts; none were typed in by hand. The flawed benchmark
+in the AI-resilience checkpoint is the kind of design an assistant readily suggests, and I ran it
+to show its failure. The code, raw data and
+scripts are all in the repository, so every figure can be reproduced.</p>
+
+</body>
+</html>

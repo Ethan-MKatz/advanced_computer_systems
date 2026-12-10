@@ -33,6 +33,16 @@ I/O; no raw device or partition is ever benchmarked.
 - Methodology: [ssd/report/methodology.md](ssd/report/methodology.md)
 - Plot manifest: [ssd/results/plots/MANIFEST.md](ssd/results/plots/MANIFEST.md)
 
+### 4. Advanced OS and CPU Feature Exploration (A1): [`os-cpu-features/`](os-cpu-features/)
+Two mechanisms plus their interaction: SMT (hyperthread) interference measured against an
+other-core control, transparent huge pages (translation reach, fault cost and tail latency,
+memory bloat), and SMT × huge pages: a sibling's TLB pressure slows a 4 KiB-page victim by up to
+32 %, while a huge-page victim is immune. Includes an AI-resilience checkpoint (unpinned
+co-runner, frequency confound). 10 plots; OS statistics replace the unavailable counters.
+- Methodology, results and limitations: [os-cpu-features/report/methodology_and_results.md](os-cpu-features/report/methodology_and_results.md)
+- Plot manifest: [os-cpu-features/results/plots/MANIFEST.md](os-cpu-features/results/plots/MANIFEST.md)
+- Report: `os-cpu-features/report/ACS Report 4_ Advanced OS and CPU Feature Exploration.pdf`
+
 ## Repository layout
 
 ```
@@ -55,10 +65,12 @@ Python analysis uses the virtual environment in `.venv/` (pandas, NumPy, Matplot
 cd cache-memory/scripts && ./build.sh && ./run_all_new.sh && ../../.venv/bin/python analyze_all.py
 # Project 3 (SSD): ~80 min of fio runs against ssd/testfile/fio_testfile.bin
 cd ssd/scripts && ./run_all.sh
+# Project 4 (os-cpu-features): ~11 min of pinned pair benchmarks
+cd os-cpu-features/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 ```
 
 ## Notes
 
-- Results depend on CPU core type, frequency, power state and background load. Projects 2 and 3
+- Results depend on CPU core type, frequency, power state and background load. Projects 2-4
   record these per run; project 1 did not pin CPUs or record power state (see its methodology).
 - Compiled binaries, the Python virtual environment and the SSD test file are git-ignored.

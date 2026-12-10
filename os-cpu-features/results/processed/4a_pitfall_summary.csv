@@ -1,0 +1,9 @@
+case,group,n,median,min,max,cv_pct
+ALU victim + ALU co-runner,alone (pinned),5,3.3145,3.2286,3.6257,5.378420748415544
+ALU victim + ALU co-runner,co-runner pinned to SMT sibling,5,5.885,5.7869,6.2224,2.846447099804354
+ALU victim + ALU co-runner,co-runner pinned to other P-core,5,3.3682,3.2035,3.4727,2.8894612675786715
+ALU victim + ALU co-runner,co-runner NOT pinned,10,3.34645,3.1762,3.6052,4.207638905167519
+4 KiB chase victim (8 MiB span) + 4 KiB TLB thrasher,alone (pinned),5,14.6586,14.1038,15.209,3.354779009753626
+4 KiB chase victim (8 MiB span) + 4 KiB TLB thrasher,co-runner pinned to SMT sibling,5,19.1408,18.6693,19.5135,1.931179778467145
+4 KiB chase victim (8 MiB span) + 4 KiB TLB thrasher,co-runner pinned to other P-core,5,14.5595,14.266,14.8268,1.5944145509744996
+4 KiB chase victim (8 MiB span) + 4 KiB TLB thrasher,co-runner NOT pinned,10,14.6054,13.7402,15.23,3.842759583022211
