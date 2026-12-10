@@ -1,0 +1,7 @@
+library,threads,n,trial,seconds,gflops
+openblas,1,1024,1,0.043470,49.402
+openblas,4,1024,1,0.026040,82.469
+openblas,1,1024,2,0.044492,48.267
+openblas,4,1024,2,0.024897,86.253
+openblas,1,1024,3,0.048270,44.489
+openblas,4,1024,3,0.032333,66.417

@@ -1,0 +1,13 @@
+kernel,build,threads,median,min,max
+peak,scalar,1,6.488,6.44,6.501
+peak,scalar,2,12.52,11.053,12.615
+peak,scalar,4,13.709,13.424,13.851
+peak,scalar,6,17.786,16.361,18.125
+peak,simd,1,56.42,55.991,58.207
+peak,simd,2,110.431,110.258,111.222
+peak,simd,4,108.484,107.947,109.369
+peak,simd,6,122.729,116.137,124.898
+triad,simd,1,13.391,13.335,13.631
+triad,simd,2,28.192,28.033,28.81
+triad,simd,4,29.56,28.323,30.556
+triad,simd,6,30.177,29.042,32.676

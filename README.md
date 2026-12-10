@@ -43,6 +43,17 @@ co-runner, frequency confound). 10 plots; OS statistics replace the unavailable 
 - Plot manifest: [os-cpu-features/results/plots/MANIFEST.md](os-cpu-features/results/plots/MANIFEST.md)
 - Report: `os-cpu-features/report/ACS Report 4_ Advanced OS and CPU Feature Exploration.pdf`
 
+### 5. Dense vs. Sparse Matrix Multiplication (A2): [`spmm/`](spmm/)
+Our own dense GEMM (AVX2 6x16 micro-kernel) and CSR/CSC SpMM kernels, each in scalar, SIMD,
+multithreaded and SIMD+MT builds, all checked against a double-precision reference. Measures
+break-even density (~36-44 %), working-set transitions and tiling, a roofline against measured
+FMA peak and triad bandwidth, conversion-cost amortization, and an AI-resilience checkpoint
+(column-major B makes "optimized" SpMM 6-17x slower; a static schedule loses 1.5-1.7x on skewed rows).
+OpenBLAS is used for performance context only. The optional GPU part was skipped (no discrete GPU).
+- Methodology, results and limitations: [spmm/report/methodology_and_results.md](spmm/report/methodology_and_results.md)
+- Plot manifest: [spmm/results/plots/MANIFEST.md](spmm/results/plots/MANIFEST.md)
+- Report: `spmm/report/ACS Report 5_ Dense vs. Sparse Matrix Multiplication.pdf`
+
 ## Repository layout
 
 ```
@@ -67,10 +78,12 @@ cd cache-memory/scripts && ./build.sh && ./run_all_new.sh && ../../.venv/bin/pyt
 cd ssd/scripts && ./run_all.sh
 # Project 4 (os-cpu-features): ~11 min of pinned pair benchmarks
 cd os-cpu-features/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+# Project 5 (spmm): builds scalar and SIMD binaries, self-tests, then runs all experiments
+cd spmm/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 ```
 
 ## Notes
 
-- Results depend on CPU core type, frequency, power state and background load. Projects 2-4
+- Results depend on CPU core type, frequency, power state and background load. Projects 2-5
   record these per run; project 1 did not pin CPUs or record power state (see its methodology).
 - Compiled binaries, the Python virtual environment and the SSD test file are git-ignored.

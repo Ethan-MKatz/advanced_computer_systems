@@ -1,0 +1,13 @@
+kernel,build,cases,passed,max_err,timed_runs,max_err_runs
+csc,scalar,60,60,2.09e-07,24.0,1.71e-07
+csc,simd,60,60,2.09e-07,54.0,1.78e-07
+csr,scalar,90,90,2.09e-07,24.0,1.71e-07
+csr,simd,90,90,2.09e-07,327.0,1.95e-07
+csr_colB,scalar,30,30,2.33e-07,,
+csr_colB,simd,30,30,2.33e-07,18.0,1.71e-07
+csr_static,scalar,30,30,2.09e-07,,
+csr_static,simd,30,30,2.09e-07,27.0,1.71e-07
+dense,scalar,90,90,2.09e-07,12.0,1.52e-07
+dense,simd,90,90,2.09e-07,102.0,1.95e-07
+dense_colB,scalar,30,30,1.24e-07,,
+dense_colB,simd,30,30,1.24e-07,6.0,1.38e-07

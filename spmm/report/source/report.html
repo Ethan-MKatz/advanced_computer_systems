@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACS Report 5: Dense vs. Sparse Matrix Multiplication</title>
+</head>
+<body>
+
+<p class="title">Dense vs. Sparse Matrix Multiplication</p>
+<p class="author">Ethan Katz</p>
+
+<h1 class="brk">Table of Contents</h1>
+<p class="toc1">Introduction</p>
+<p class="toc1">Correctness and Baselines</p>
+<p class="toc2">Correctness</p>
+<p class="toc2">Scalar vs SIMD</p>
+<p class="toc1">SIMD and Threading Speedup</p>
+<p class="toc2">Dense GEMM</p>
+<p class="toc2">CSR SpMM</p>
+<p class="toc1">Density Break-Even</p>
+<p class="toc2">Square Matrices</p>
+<p class="toc2">Rectangular Matrices</p>
+<p class="toc2">Sparsity Structure</p>
+<p class="toc1">Working-Set Transitions</p>
+<p class="toc2">Throughput Across Sizes</p>
+<p class="toc2">Tiling Knobs</p>
+<p class="toc1">Roofline Interpretation</p>
+<p class="toc1">Conversion Cost</p>
+<p class="toc1">AI-Resilience Checkpoint</p>
+<p class="toc2">Column-Major B</p>
+<p class="toc2">Equal Rows per Thread</p>
+<p class="toc1">Conclusion</p>
+<p class="toc1">Honest AI Usage</p>
+
+<h1 class="brk">Introduction</h1>
+<p>Dense matrix multiplication (GEMM) is about as SIMD- and cache-friendly as code gets, so it
+runs close to the hardware's peak. Sparse formats like CSR skip the zeros, but every nonzero costs
+an index lookup and a load from a scattered row of the other matrix. So the question this report
+answers is: at what density does skipping work beat doing it efficiently, and why does the
+crossover land where it does?</p>
+<p>I measured this on a ThinkPad X1 Carbon Gen 13 with an Intel Core Ultra 7 255U, running Ubuntu
+24.04 (Linux 6.17) with g++ 13.3 and OpenMP. Only CPUs 0 to 3 and 12 to 13 were available to my
+shell: two P-cores with two hyperthreads each (48 KiB L1D and 2 MiB L2 per core, 12 MiB shared
+L3) and two low-power E-cores without an L3. So my thread counts are 1 (one P-core), 2 (both
+P-cores), 4 (plus their hyperthreads) and 6 (plus the low-power cores), pinned with OMP_PLACES.
+The laptop ran on battery with the governor at powersave, which kept the P-cores near 1.9 GHz,
+and the machine has no CUDA GPU, so I couldn't do the optional GPU comparison.</p>
+<p>Everything computes C = A × B in FP32, where A is M×K (dense or sparse), B is K×N dense and C
+is M×N. I wrote one C++ source with a tiled dense GEMM, a CSR kernel that adds a·B[k,:] into each
+row of C, a CSC kernel, two deliberately questionable variants for the AI-resilience checkpoint,
+a peak-FLOPs probe and a memory-bandwidth probe. The same source is compiled twice: once with
+vectorization turned off (the scalar build) and once with AVX2 and FMA (the SIMD build). Combined
+with the thread count, that separates SIMD-only, threads-only and combined effects cleanly. The
+dense kernel uses a 6×16 register tile written with AVX2 intrinsics in the SIMD build, and the
+sparse kernels are auto-vectorized along the rows of B. Each configuration repeats the product
+for at least 0.3 seconds and reports the median repetition, and every configuration ran three
+times with the configurations interleaved.</p>
+<p>The sparse matrices are synthetic. Besides uniform random sparsity I generated 8×8 dense
+blocks and power-law row lengths (a few rows holding most nonzeros), in random order or sorted
+heaviest-first like a degree-sorted graph. A reference BLAS (NumPy's OpenBLAS) is used only for
+performance context: it does a 1024³ product at 48.3 GFLOP/s on one thread and 82.5 on four.</p>
+
+<h1>Correctness and Baselines</h1>
+<h2>Correctness</h2>
+<p>Before timing anything I checked every kernel against a double-precision reference. The
+self-test compares the full output matrix entry by entry for ten shapes, from 1×1×1 up to
+300×257×129, including odd and rectangular sizes, an all-zero matrix, block and power-law
+structure, one to four threads, and tile widths that don't divide the matrix evenly. C is filled
+with garbage first, so a kernel that skipped an entry would fail. All 330 cases pass in both
+builds. On top of that, every timed run checks 512 random entries of C. Figure A shows the worst
+error for each kernel, normalized by the sum of |a·b| terms so that cancellation can't inflate
+it: everything sits around 1e-7 to 2e-7, which is ordinary FP32 rounding.</p>
+<p class="noindent"><img src="PLOTS/1a_correctness.png" width="600"></p>
+<p class="caption">Figure A. Worst normalized error per kernel in the self-test (bars) and in the
+sampled check of every timed run (diamonds).</p>
+
+<h2>Scalar vs SIMD</h2>
+<p>Figure B compares the two builds on one thread at 1024³. SIMD speeds up dense GEMM 6.2× (586
+to 95.2 ms, 22.6 GFLOP/s), but CSR only 3.3 to 3.8× and CSC 2.8 to 3.2×. Dense GEMM keeps a 6×16
+block of C in registers and reuses every loaded value many times, so wider vectors translate
+almost directly into more FLOPs. The sparse kernels do one load of B for every FMA, so their
+bottleneck shifts toward loads once the arithmetic is vectorized.</p>
+<table>
+<tr><th>Kernel (1024³, 1 thread)</th><th>Scalar</th><th>SIMD</th><th>SIMD speedup</th></tr>
+<tr><td>Dense GEMM</td><td>586 ms (3.7 GF/s)</td><td>95.2 ms (22.6 GF/s)</td><td>6.2×</td></tr>
+<tr><td>CSR, 1%</td><td>8.85 ms</td><td>2.67 ms</td><td>3.3×</td></tr>
+<tr><td>CSR, 10%</td><td>86.9 ms</td><td>22.9 ms</td><td>3.8×</td></tr>
+<tr><td>CSC, 1%</td><td>8.53 ms</td><td>3.03 ms</td><td>2.8×</td></tr>
+<tr><td>CSC, 10%</td><td>85.0 ms</td><td>26.4 ms</td><td>3.2×</td></tr>
+</table>
+<p>My SIMD dense kernel reaches 40% of the measured single-core FMA peak and 47% of OpenBLAS. It
+doesn't pack the A and B panels into contiguous buffers the way production libraries do, which
+explains most of the gap.</p>
+<p class="noindent"><img src="PLOTS/1b_scalar_vs_simd_baselines.png" width="600"></p>
+<p class="caption">Figure B. Single-thread time per product for the scalar and SIMD builds
+(1024³), labelled with time and useful GFLOP/s.</p>
+
+<h1>SIMD and Threading Speedup</h1>
+<h2>Dense GEMM</h2>
+<p>Figure C separates the two kinds of parallelism. Threads alone give 2.0× on two P-cores, SIMD
+alone gives 6.2×, and together they give 12.1×, almost exactly the product. Going to 4 threads
+adds the hyperthread siblings and barely helps (12.6×), because two threads on one core share the
+same FMA units. The measured FMA peak shows the same thing: 110 GFLOP/s on two threads and 108 on
+four.</p>
+<p>Adding the two low-power E-cores (6 threads) makes the SIMD build slower, 8.1× instead of
+12.6×. Those cores are much slower and have no L3, so whatever row blocks they pick up finish
+last and everyone waits for them. The scalar build hardly notices, since every thread is slow
+there anyway.</p>
+<p class="noindent"><img src="PLOTS/2a_dense_speedup.png" width="560"></p>
+<p class="caption">Figure C. Dense GEMM speedup over the scalar single-thread run: SIMD only,
+threads only, and both together.</p>
+
+<h2>CSR SpMM</h2>
+<p>Figure D shows the same breakdown for CSR. SIMD alone gives 3.3× at 1% and 3.8× at 10%,
+threads alone up to 2.0×, and the two together 7.2 to 7.8×. Again the hyperthreads add little,
+since the kernel is already limited by loads that both siblings compete for, and again the
+low-power cores pull the result down, to 4.4 to 4.6×.</p>
+<p class="noindent"><img src="PLOTS/2b_csr_speedup.png" width="624"></p>
+<p class="caption">Figure D. CSR SpMM speedup over the scalar single-thread run at 1% (left) and
+10% (right) density.</p>
+
+<h1>Density Break-Even</h1>
+<h2>Square Matrices</h2>
+<p>Figure E sweeps the density of A from 0.1% to 50% at 1024³. Dense GEMM takes the same time no
+matter how many zeros there are (96.9 ms on one thread, 46.1 ms on four), while CSR time grows
+with the number of nonzeros. The lines cross at about 44% density on one thread and 43% on four.
+CSC crosses earlier, at about 36%, because scattering into rows of C is a little slower than
+CSR's row-by-row accumulation.</p>
+<p>The crossover follows from the rates. From about 2% density up, CSR runs at a steady 8 to 10
+useful GFLOP/s on one thread, against 22.6 for dense, so each useful FLOP costs about 2.4 times
+as much. That means CSR wins until roughly 1/2.4 ≈ 42% of the entries are nonzero, which matches
+the measurement. At very low density CSR gets less efficient (4.4 GFLOP/s at 0.1%) because rows
+hold about one nonzero and loop and row-pointer overhead dominate, but it's still about 200 times
+faster than dense there.</p>
+<p class="noindent"><img src="PLOTS/3a_density_breakeven_square.png" width="624"></p>
+<p class="caption">Figure E. Time per product against density at 1024³ for CSR (1 and 4 threads)
+and CSC, with dense GEMM as horizontal lines and the interpolated crossovers marked.</p>
+
+<h2>Rectangular Matrices</h2>
+<p>Figure F uses a tall A (4096×1024) times a narrow B (1024×256), roughly what a graph layer
+looks like. The crossover moves down to 36% on one thread and 38% on four. With only 256 columns,
+CSR's inner loop is short, so its per-nonzero overhead weighs more, while the dense kernel
+handles the shape fine.</p>
+<table>
+<tr><th>Shape</th><th>1 thread</th><th>4 threads</th></tr>
+<tr><td>1024 × 1024 × 1024, CSR</td><td>44%</td><td>43%</td></tr>
+<tr><td>1024 × 1024 × 1024, CSC</td><td>36%</td><td>–</td></tr>
+<tr><td>A 4096×1024 times B 1024×256, CSR</td><td>36%</td><td>38%</td></tr>
+</table>
+<p class="noindent"><img src="PLOTS/3b_density_breakeven_rectangular.png" width="624"></p>
+<p class="caption">Figure F. Density break-even for the rectangular case.</p>
+
+<h2>Sparsity Structure</h2>
+<p>Figure G keeps the density fixed and changes where the nonzeros sit (4 threads). With 8×8
+blocks, neighbouring nonzeros in a row read consecutive rows of B, which the hardware prefetcher
+can follow, and CSR gets faster at low density: 20.7 vs 16.7 GFLOP/s at 1% and 21.1 vs 18.8 at
+5%. Power-law rows run about as fast as uniform ones with the dynamic schedule. Above about 10%,
+all three converge around 19 to 20 GFLOP/s.</p>
+<p class="noindent"><img src="PLOTS/3c_structure_effect.png" width="600"></p>
+<p class="caption">Figure G. Useful GFLOP/s of CSR SpMM for uniform, 8×8-block and power-law
+sparsity at the same densities.</p>
+
+<h1>Working-Set Transitions</h1>
+<h2>Throughput Across Sizes</h2>
+<p>Figure H grows square problems from n = 128 to n = 3072 on one thread. Dense GEMM holds 26 to
+31 GFLOP/s up to n = 768 (7 MiB total), drops to 22.5 at n = 1024, which is about the size of
+the L3, and settles at 15 to 16 GFLOP/s from n = 2048 on. The blocking keeps the current B panel
+in L2, but once everything exceeds L3, rows of A have to be streamed from memory again for every
+panel.</p>
+<p>CSR peaks at n = 384 to 512, where the whole problem is around the 2 MiB L2 (9.8 GFLOP/s at
+1%, 11.2 at 10%), and falls to 3.6 to 3.8 GFLOP/s at n = 3072, where B alone is 36 MiB. Every
+nonzero then pulls its row of B from DRAM. So for both kernels, the transition happens between
+the L2 and L3 capacities, depending on where B lives.</p>
+<p class="noindent"><img src="PLOTS/4a_working_set_transitions.png" width="600"></p>
+<p class="caption">Figure H. Single-thread useful GFLOP/s against total working set for dense
+GEMM and CSR at 1% and 10% density.</p>
+
+<h2>Tiling Knobs</h2>
+<p>Figure I turns the two blocking knobs. For dense GEMM at 2048³, a 64×64 B panel (16 KiB) gives
+19.0 GFLOP/s and 128 gives 18.7, while my default of 256 gives only 15.4, so my default isn't the
+best choice on this machine. A 2048-wide panel (16 MiB, bigger than L3) collapses to 2.6.</p>
+<p>For CSR at 4096³ and 0.5%, processing each row of C in strips of 128 columns gives 5.1
+GFLOP/s, 38% better than no tiling (3.7). With 4096-wide rows, an untiled pass drags 16 KiB per B
+row through the L1; strips keep the current piece of C in L1 while the row's nonzeros are walked.
+Strips of 16 are too short to pay for walking the nonzeros again for every strip (2.8 GFLOP/s).</p>
+<p class="noindent"><img src="PLOTS/4b_tiling_knobs.png" width="624"></p>
+<p class="caption">Figure I. Dense GEMM B-panel size at 2048³ (left) and CSR column-strip width
+at 4096³, 0.5% density (right).</p>
+
+<h1>Roofline Interpretation</h1>
+<p>I measured both roofs instead of using spec-sheet numbers. A probe with twelve independent
+AVX2 FMA chains per thread reaches 56.4 GFLOP/s on one P-core, about 30 FLOPs per cycle at 1.9
+GHz, close to the theoretical 32, and 110 GFLOP/s on both. A triad over three 256 MiB arrays
+gives 13.4 GB/s on one thread and 29.6 GB/s on four.</p>
+<p>Figure J places the 1024³ products by arithmetic intensity, counting each matrix crossing
+memory once. Dense GEMM has an intensity of 171 FLOPs per byte, far into the compute-bound region,
+and reaches 40 to 43% of the compute roof. CSR ranges from 0.26 FLOPs per byte at 0.1% to 85 at
+50% under that optimistic count. If every nonzero had to fetch its B row from memory, the
+intensity would be only 0.5, which caps CSR at about 7 GFLOP/s on one core.</p>
+<p>The measured CSR points plateau at 9 to 10 GFLOP/s on one thread and 19 to 20 on four, below
+the compute roof and above that 0.5 line. So CSR isn't limited by FLOPs or by DRAM here. It's
+limited by loads: each FMA needs its own 4-byte load of B, which caps it at 2 FLOPs per load, and
+those loads mostly hit in L2 and L3. At n = 1024, B and C are 4 MiB each and fit in the L3, which
+is also why the lowest-density points can sit above the DRAM roof.</p>
+<p class="noindent"><img src="PLOTS/5a_roofline.png" width="624"></p>
+<p class="caption">Figure J. Roofline with measured compute and bandwidth roofs; dense GEMM and
+CSR at every density, on 1 and 4 threads.</p>
+
+<h1>Conversion Cost</h1>
+<p>Sparse formats aren't free: the matrix has to be converted first. Figure K times converting
+dense A to CSR, which scans all M·K entries and costs 1.9 ms at 0.1% up to 12.7 ms at 50%, and
+CSR to CSC, which costs 0.03 to 6.7 ms. Compared with one CSR multiplication, the conversion is
+the expensive part at low density: 3.8 times the SpMM at 0.1%, 0.78 times at 1% and 0.21 times
+at 10%. Compared with dense GEMM, though, it's tiny. Converting once and multiplying sparse beats
+just running dense GEMM within the very first product at every density up to 30% (the
+conversion pays for itself in 0.02 to 0.30 of a product). At 50% CSR is slower than dense, so
+converting never pays off. The rule is to convert when the density is below about 40%, and if the
+same A is reused, convert once and keep it.</p>
+<p class="noindent"><img src="PLOTS/6a_conversion_amortization.png" width="624"></p>
+<p class="caption">Figure K. Conversion time against one product (left) and the number of
+products needed before converting pays off (right), 1024³, 1 thread.</p>
+
+<h1>AI-Resilience Checkpoint</h1>
+<h2>Column-Major B</h2>
+<p>A plausible suggestion from an AI assistant is to store B column-major "so each entry of C is
+a dot product of a row of A and a contiguous column of B, which is cache-friendly." For dense
+GEMM that at least gives two contiguous streams, and it's still 2.3 times slower than my tiled
+row-major kernel (221 vs 97.6 ms). For CSR it's a trap. The dot product only touches the scattered
+elements of each B column that match A's nonzeros, which is a gather, and the loop over the
+columns of C can't be vectorized anymore.</p>
+<table>
+<tr><th>CSR, 1024³</th><th>0.1%</th><th>1%</th><th>10%</th></tr>
+<tr><td>B row-major, 1 thread</td><td>0.53 ms</td><td>2.76 ms</td><td>23.3 ms</td></tr>
+<tr><td>B column-major, 1 thread</td><td>6.78 ms</td><td>44.0 ms</td><td>163 ms</td></tr>
+<tr><td>Slowdown, 1 thread</td><td>12.8×</td><td>15.9×</td><td>7.0×</td></tr>
+<tr><td>Slowdown, 4 threads</td><td>13.0×</td><td>17.2×</td><td>5.8×</td></tr>
+</table>
+<p>At 10% density the column-major CSR kernel (163 ms) is even slower than plain dense GEMM (97.6
+ms), so the "optimization" throws away the whole benefit of sparsity. The fix is to keep B
+row-major for CSR, and if B arrives column-major, transpose it once, which costs 11 to 20 ms
+here.</p>
+<p class="noindent"><img src="PLOTS/7a_layout_pitfall.png" width="624"></p>
+<p class="caption">Figure L. CSR and dense GEMM with B row-major vs column-major, on 1 and 4
+threads.</p>
+
+<h2>Equal Rows per Thread</h2>
+<p>The other obvious shortcut is to split the rows of A evenly across threads with a static
+schedule. Figure M shows when that goes wrong. For uniform rows, and for power-law rows in random
+order, static and dynamic scheduling are within about 10% of each other, because every thread's
+chunk gets a similar mix. But when the rows are sorted heaviest-first, as in a degree-sorted
+graph, all the heavy rows land in the first thread's chunk, and the static schedule is 1.5 to 1.7
+times slower (2.35 vs 1.57 ms at 1%, 9.81 vs 6.12 ms at 5%, 19.0 vs 11.2 ms at 10%). Dynamic
+scheduling, or splitting by number of nonzeros instead of rows, fixes it. In both cases I only
+caught the problem by timing the "optimized" version against a baseline with the same inputs and
+the same verified output, instead of trusting that it looked faster.</p>
+<p class="noindent"><img src="PLOTS/7b_schedule_pitfall.png" width="600"></p>
+<p class="caption">Figure M. CSR on 4 threads with static vs dynamic row scheduling for
+uniform, randomly ordered power-law and heaviest-first power-law rows.</p>
+
+<h1>Conclusion</h1>
+<p>On this laptop, CSR SpMM beats dense GEMM below about 44% density for square 1024³ products
+and below about 36 to 38% for a tall, narrow case. Each useful FLOP costs CSR about 2.4 times as
+much as dense GEMM, so the crossover sits near 40% rather than near 100%. SIMD helps dense GEMM
+the most (6.2×) because of register reuse, and the sparse kernels less (3 to 4×) because they need
+a load per FMA. Threads scale well across the two physical cores, the hyperthreads add almost
+nothing, and the low-power E-cores slow every SIMD kernel down.</p>
+<p>The roofline shows dense GEMM is compute-bound at about 40% of the measured peak, while CSR is
+limited by loads and by where B lives: it is fastest when B fits in L2 and drops by more than half
+once B leaves L3. Converting to CSR costs a few milliseconds and pays for itself within the first
+product below 30% density. The checkpoint showed two "optimizations" that look reasonable and
+lose badly: a column-major B makes CSR up to 17 times slower, and a static schedule on
+degree-sorted rows makes it up to 1.7 times slower.</p>
+<p>The main limitations are running on battery near 1.9 GHz with background load, having only
+two physical P-cores, the lack of hardware counters (so cache explanations come from footprints
+and sweeps rather than miss counts), a dense kernel at about half of OpenBLAS (a faster dense
+kernel would push the break-even densities down), and synthetic matrices instead of real ones.</p>
+
+<h1>Honest AI Usage</h1>
+<p>Claude (Anthropic, through Claude Code) did most of the hands-on work for this project. It
+wrote the kernels, the matrix generators, the correctness checks and self-test, the peak and
+bandwidth probes, and the run, analysis and plotting scripts. It also ran both measurement
+campaigns and drafted the methodology document and this report. Two problems that came up
+during development were bugs in Claude's own first versions, caught by checking the numbers: the
+first peak-FLOPs probe let the compiler merge its twelve FMA chains into one, which overstated
+the peak twelve times, and the first auto-vectorized dense kernel ran slower than the scalar
+build. Both were fixed before the final runs. A first measurement campaign was replaced because
+very short runs were too noisy; its data is kept in the repository with an explanation. Every
+number in this report comes from the raw CSV files through the analysis scripts, and the code,
+raw data and scripts are all in the repository so every figure can be reproduced.</p>
+
+</body>
+</html>
