@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACS Report 6: Approximate Membership Filters</title>
+</head>
+<body>
+
+<p class="title">Approximate Membership Filters</p>
+<p class="author">Ethan Katz</p>
+
+<h1 class="brk">Table of Contents</h1>
+<p class="toc1">Introduction</p>
+<p class="toc1">Implementation</p>
+<p class="toc2">The Three Filters</p>
+<p class="toc2">Keys, Hashing and Correctness</p>
+<p class="toc1">Space vs. Accuracy</p>
+<p class="toc2">Achieved False-Positive Rate</p>
+<p class="toc2">Bits per Entry at Fixed Targets</p>
+<p class="toc1">Lookup Performance</p>
+<p class="toc2">Negative Lookup Share</p>
+<p class="toc2">Tail Latency</p>
+<p class="toc2">Fingerprint Width</p>
+<p class="toc2">Cuckoo Probe Variants</p>
+<p class="toc1">Cache Behavior</p>
+<p class="toc2">Working-Set Sweep</p>
+<p class="toc2">Huge Pages</p>
+<p class="toc1">Dynamic Behavior</p>
+<p class="toc2">Insert and Delete vs. Load Factor</p>
+<p class="toc2">Occupancy and Overfilling</p>
+<p class="toc2">Maximum Load</p>
+<p class="toc1">Thread Scaling</p>
+<p class="toc1">AI-Resilience Checkpoint</p>
+<p class="toc2">Bugs Caught During Implementation</p>
+<p class="toc2">Four Pitfalls</p>
+<p class="toc1">Conclusion</p>
+<p class="toc1">Honest AI Usage</p>
+
+<h1 class="brk">Introduction</h1>
+<p>An approximate membership filter answers "is this key in the set?" with either "definitely
+not" or "probably yes". It never gives a false negative, and in exchange for a small,
+controllable false-positive rate (FPR) it uses far less memory than the set itself, often under
+10 bits per key no matter how large the keys are. That makes filters a standard first check in
+front of something expensive, such as a disk lookup or a network request. This report compares
+three filters on the same machine: a blocked Bloom filter as the baseline, an XOR filter (static:
+built once from a fixed key set, then query-only) and a cuckoo filter (dynamic: insert, query
+and delete). The questions are how many bits each needs for a given FPR, how fast each answers,
+how that depends on the share of negative lookups and on where the filter sits in the cache
+hierarchy, and what the dynamic filter costs as it fills up.</p>
+<p>I measured on a ThinkPad X1 Carbon Gen 13 with an Intel Core Ultra 7 255U, running Ubuntu
+24.04 (Linux 6.17) with g++ 13.3 and OpenMP. Only CPUs 0 to 3 and 12 to 13 were available to my
+shell: two P-cores with two hyperthreads each (48 KiB L1D and 2 MiB L2 per core, and a 12 MiB L3
+shared with the other big cores) and two low-power E-cores. Single-thread runs use one P-core,
+and the thread counts are 1 (one P-core), 2 (both P-cores), 4 (plus their hyperthreads) and 6
+(plus the two low-power E-cores). The power profile was power-saver throughout. The laptop was on
+AC power for the first experiments and was unplugged partway through, so experiments 1 to 4a ran
+on AC and the huge-page, dynamic, thread and pitfall runs ran on battery. Every raw row records
+which. Configurations measured in both states agree within a few percent. Hardware performance
+counters are blocked on this machine (perf_event_paranoid = 4, no root), so I explain cache
+effects with size sweeps, page-size experiments and timing rather than with miss counts.</p>
+<p>Every number in this report comes from the raw CSV files through the analysis scripts.
+Configurations ran three times (five for some failure-rate measurements), each time with a
+different seed for the keys, the negatives and the filter's hash function, and the plots show
+medians with interquartile ranges.</p>
+
+<h1>Implementation</h1>
+<h2>The Three Filters</h2>
+<p>All three filters are my own code in one C++ file. They store their bits in 2 MiB-aligned
+memory from mmap, with transparent huge pages explicitly turned off unless an experiment asks for
+them, and every page is touched once before timing starts.</p>
+<p>The <b>blocked Bloom filter</b> maps each key to one 512-bit block, the size of a cache line,
+and sets k bits inside that block. A lookup touches exactly one cache line and stops at the first
+clear bit. Each of the k bit positions is an independent 9-bit field of a 64-bit hash, seven
+fields per hash word. Its size is chosen with a model of the blocked filter: the number of keys
+per block follows a Poisson distribution, and a block holding j keys has each bit clear with
+probability (1 − 1/512)^(jk). For each target FPR I pick the smallest bits per key, with the
+best k, that the model says will meet it.</p>
+<p>The <b>XOR filter</b> stores one f-bit fingerprint per slot in a table of 1.23n + 32 slots
+split into three segments. A key hashes to one slot in each segment, and it is "probably in the
+set" when its fingerprint equals the XOR of those three slots. Building the table means solving a
+system of equations by hypergraph peeling: repeatedly remove a slot that only one remaining key
+touches, then assign the slots in reverse order. If peeling gets stuck, the build retries with a
+new hash seed. A lookup always reads three slots in three different places in memory, and the
+FPR is exactly 2^−f.</p>
+<p>The <b>cuckoo filter</b> has buckets of four f-bit fingerprints (0 means empty). A key has
+two candidate buckets: i1 from its hash, and i2 = (H(fp) − i1) mod m, which can be computed from
+either bucket and the fingerprint alone, so deletion and relocation work without the original
+key. Because that formula undoes itself, the number of buckets m doesn't have to be a power of
+two, and I size the table for exactly 94% load. An insert places the fingerprint in a free slot
+of either bucket. If both are full it evicts a random fingerprint, moves it to its other bucket,
+and repeats up to 500 times. If that runs out, the last evicted fingerprint goes into a one-entry
+victim stash, and the filter reports that it is full. Delete removes one matching fingerprint
+from either bucket. A lookup checks both buckets. By default it reads each bucket with a single
+64-bit load and tests all four slots at once with a SWAR trick: XOR with the fingerprint copied
+into every slot, then the standard "is some field zero" bit test. The FPR is about
+1 − (1 − 1/(2^f − 1))^(8α) at load factor α, because a negative compares against up to eight
+occupied slots.</p>
+<p>All three filters pack fingerprints of any width from 1 to 16 bits with no padding. That lets
+me size each filter for the same target FPR at its own most economical width, as well as run the
+8/12/16-bit knob directly.</p>
+
+<h2>Keys, Hashing and Correctness</h2>
+<p>Keys are 64-bit integers generated as key(i) = mix(i + salt), where mix is the SplitMix64
+finalizer. That function is a bijection, so different counters give different keys. Negative
+keys come from counters above 2^40, so they are guaranteed not to be in the set. I never have to
+sort or deduplicate anything to know my FPR measurements are honest, and the AI-resilience
+section shows how much that matters. The filters hash keys with a different mixer (the murmur3
+finalizer) and a per-run seed.</p>
+<p>A self-test runs before the experiments and has 96 cases:</p>
+<ul>
+<li>round trips through the packed table at every width from 1 to 16</li>
+<li>no false negatives, for every filter at several widths and sizes from 0 to 200,000 keys</li>
+<li>measured FPR within tolerance of each model</li>
+<li>each filter's sizing rule meets each target</li>
+<li>a cuckoo filter filled until it reports full, checked for every key including the stashed
+one, then emptied and verified to be all zeros</li>
+<li>200,000 random cuckoo inserts and deletes checked against a reference set</li>
+<li>the SWAR bucket test agreeing with a slot-by-slot test at every width</li>
+<li>the XOR build refusing duplicate keys instead of looping forever</li>
+</ul>
+<p>All 96 cases pass. Every timed run also re-checks its own query stream for false negatives,
+and every build is checked against all its keys. Figure A compares the measured FPR of all 156
+builds in the space experiments, each against 10 million fresh negatives, with each filter's
+model. The median ratio of measured to model FPR is 1.000 for XOR, 1.004 for cuckoo and 1.009
+for blocked Bloom. The Bloom model runs about 1% low, which I attribute to its independence
+approximations (it treats the k probed bits of one query as independent). The largest deviations, up to 20%, come from configurations with only a
+hundred or so false positives out of 10 million, where that much is sampling noise.</p>
+<p class="noindent"><img src="PLOTS/1a_fpr_vs_model.png" width="560"></p>
+<p class="caption">Figure A. Measured FPR (10M negatives per build) against each filter's model for
+every space configuration and seed.</p>
+
+<h1>Space vs. Accuracy</h1>
+<h2>Achieved False-Positive Rate</h2>
+<p>Figure B sweeps each filter's size parameter at one million keys and plots the measured bits
+per entry (table bytes × 8 / keys) against the achieved FPR. Two reference lines bracket the
+picture: log2(1/ε), the information-theoretic minimum for any filter, and 1.44·log2(1/ε), the
+classic optimum for a standard Bloom filter.</p>
+<p>XOR is closest to the bound everywhere. It costs 1.23·f bits per key, which is the minimum
+plus 23% table overhead, and that ratio doesn't change with the FPR. Cuckoo costs f/0.94 bits
+per key at 94% load, but a negative is compared against up to eight fingerprints, so it needs
+about three more fingerprint bits than XOR for the same FPR (log2(8) = 3). That fixed cost
+matters a lot at high FPR and less at low FPR. The blocked Bloom filter is the opposite. At 5%
+and 1% it sits right on the ideal Bloom line, but it falls behind as the FPR drops, because keys
+are spread unevenly across blocks: blocks with more keys than average have a much higher FPR,
+and they dominate. At 16 bits per key the blocked filter reaches 0.085% instead of the 0.046% an
+ideal Bloom filter would, and at 24 bits per key the gap is about five times (0.0053% vs 0.0010%). Cuckoo needs fewer
+bits than the blocked Bloom filter below about 0.5% FPR.</p>
+<p class="noindent"><img src="PLOTS/2a_space_vs_accuracy.png" width="624"></p>
+<p class="caption">Figure B. Bits per entry against achieved FPR at n = 1M for the three parameter
+sweeps, with the lower bound, the ideal Bloom line and the three target configurations (hollow
+circles, n = 10M).</p>
+
+<h2>Bits per Entry at Fixed Targets</h2>
+<p>For the target experiments I sized each filter by its own model for 5%, 1% and 0.1% at 1M, 5M
+and 10M keys. The bits per entry don't depend on n, and every filter met its target. The XOR and
+cuckoo filters undershoot the target because fingerprint widths are whole numbers.</p>
+<table>
+<tr><th>n = 10M</th><th>Target 5%</th><th>Target 1%</th><th>Target 0.1%</th></tr>
+<tr><td>Blocked Bloom (bits/key, k)</td><td>6.35 b/e, k = 4: 4.94%</td><td>9.90 b/e, k = 6: 1.01%</td><td>15.5 b/e, k = 9: 0.101%</td></tr>
+<tr><td>XOR (f)</td><td>6.15 b/e, f = 5: 3.12%</td><td>8.61 b/e, f = 7: 0.78%</td><td>12.3 b/e, f = 10: 0.097%</td></tr>
+<tr><td>Cuckoo (f, 94% load)</td><td>8.51 b/e, f = 8: 2.91%</td><td>10.6 b/e, f = 10: 0.73%</td><td>13.8 b/e, f = 13: 0.093%</td></tr>
+<tr><td>Lower bound log2(1/ε)</td><td>4.32</td><td>6.64</td><td>9.97</td></tr>
+</table>
+<p>XOR uses the fewest bits at every target. At 5% the blocked Bloom filter almost ties it and
+the cuckoo filter is the most expensive. At 0.1% cuckoo beats Bloom by 1.7 bits per key.</p>
+<p>The right panel of Figure C shows what XOR pays for its compactness: it is the slowest to
+build. At 10M keys and the 1% target, inserting into the Bloom filter runs at 16.6 million keys
+per second (0.60 s), the cuckoo filter at 3.5 million (2.8 s, including about 7 million
+evictions), and the XOR build at 1.8 million (5.4 s). Peeling walks the whole key set with
+random access to three arrays of 12 million counters and hash accumulators, so it gets slower
+once those leave the cache. At 1M keys the rates are 54, 15 and 5.6 million keys per second.
+Peeling succeeded on the first attempt in every build. XOR also cannot add a key without a full
+rebuild, which is the static/dynamic trade-off in one number: about 5 seconds per change at 10M
+keys.</p>
+<p class="noindent"><img src="PLOTS/2b_targets_bpe_build.png" width="624"></p>
+<p class="caption">Figure C. Bits per entry for the three targets at n = 10M (left, labelled with
+achieved FPR and parameter) and build throughput at the 1% target against n (right).</p>
+
+<h1>Lookup Performance</h1>
+<h2>Negative Lookup Share</h2>
+<p>Figure D measures lookup throughput with 0%, 50% and 90% negative queries at 1M, 5M and 10M
+keys (1% target, one thread). The queries are shuffled and independent, so the processor can
+work on several lookups at once and overlap their cache misses. These numbers are cost per
+lookup at full throughput, not the latency of a single lookup.</p>
+<p>XOR and cuckoo don't care about the negative share, because they do the same work for every
+key: three slot reads for XOR, and both buckets for my default cuckoo probe. The Bloom filter
+stops at the first clear bit. That makes negatives cheaper in principle, but a mix of positives
+and negatives makes that exit branch unpredictable. At 1M keys the Bloom filter takes 18 ns per
+lookup with only positives and 31 to 36 ns with 50 to 90% negatives. The branch mispredictions
+cost more than the skipped bit tests save. Once the filter no longer fits in cache (10M keys,
+11.8 MiB), the branch cost disappears behind the memory access, and all three shares cost 53 to
+59 ns.</p>
+<p>Ranked by throughput, XOR is fastest while it fits in cache (11 ns at 1M, 17 at 5M), and
+Bloom and XOR tie at 10M (53 to 64 ns). Cuckoo falls far behind at 10M (109 to 118 ns). Its
+filter is the largest of the three (12.7 MiB, more than the L3), and every lookup touches two
+lines. The cache section comes back to this.</p>
+<p class="noindent"><img src="PLOTS/3a_lookup_vs_negative_share.png" width="624"></p>
+<p class="caption">Figure D. Throughput cost per lookup against the share of negative queries,
+for n = 1M, 5M and 10M keys (note the different y scales).</p>
+
+<h2>Tail Latency</h2>
+<p>To measure the latency of a single lookup, I bracket each one with fences and the time-stamp
+counter (lfence; rdtsc … rdtscp; lfence). That way the lookup has to finish before the next one
+starts, and its misses can't overlap anything. I subtract the timer's median overhead (26 ns)
+and take a million samples per run. Figure E shows the percentiles at 10M keys, with the
+throughput cost from Figure D as a dashed line.</p>
+<table>
+<tr><th>n = 10M, 50% negatives</th><th>Throughput ns/op</th><th>p50</th><th>p95</th><th>p99</th><th>p99.9</th></tr>
+<tr><td>Blocked Bloom</td><td>59</td><td>79</td><td>342</td><td>412</td><td>641</td></tr>
+<tr><td>XOR</td><td>58</td><td>321</td><td>373</td><td>495</td><td>697</td></tr>
+<tr><td>Cuckoo</td><td>112</td><td>356</td><td>414</td><td>566</td><td>888</td></tr>
+</table>
+<p>A single lookup is several times slower than the throughput numbers suggest. For XOR the
+median latency is 5.5 times the throughput cost, so a stream of independent lookups keeps about
+five of them in flight at once. The median latency also exposes how many cache lines a lookup
+needs. The XOR (10.3 MiB) and Bloom (11.8 MiB) filters are both about the size of the L3. A Bloom
+lookup touches one line, so its median lookup is an L3 hit (79 ns), and only its p95 shows DRAM
+(342 ns). An XOR lookup needs all three of its lines, and if any one of them misses the L3 the
+whole lookup waits for DRAM, so its median is already 321 ns. Cuckoo needs both buckets and is
+bigger than the L3, so it is the slowest at every percentile. The negative share doesn't change
+these percentiles by more than a few percent.</p>
+<p>One caveat about tails. The latency loop runs with the core clock wherever the power policy
+puts it: 1.9 GHz for cache-resident filters, but only 1.0 to 1.5 GHz once lookups stall on DRAM,
+because with the power-saver profile the hardware lowers the clock while the core waits on
+memory. At cache-resident sizes the p99 still sits at 220 to 380 ns, which is DRAM latency.
+That tail comes from things outside the filter (interrupts, the harness's own writes of a
+million timestamps, clock changes), not from its structure, so I only read tails as filter
+properties at sizes where the median already shows the difference.</p>
+<p class="noindent"><img src="PLOTS/3b_tail_latency.png" width="624"></p>
+<p class="caption">Figure E. p50/p95/p99/p99.9 latency of a single fenced lookup at n = 10M against
+the negative share, with the throughput cost per lookup (dashed).</p>
+
+<h2>Fingerprint Width</h2>
+<p>Figure F runs the 8/12/16-bit fingerprint knob for XOR and cuckoo at 10M keys. Each 4 extra
+bits cut the FPR by 16 times. At 10M keys they also push the table past the L3, so they cost
+time as well as space. XOR grows from 11.7 MiB at f = 8 to 23.5 MiB at f = 16 and slows from 79
+to 114 ns per lookup. Cuckoo jumps from 77 ns at f = 8 (10.1 MiB, mostly inside the L3) to 128 ns
+at f = 12 (15.2 MiB, outside). At f = 8, cuckoo is smaller and as fast as XOR, but its FPR is 2.9%
+instead of 0.38%.</p>
+<p class="noindent"><img src="PLOTS/3c_fingerprint_width.png" width="624"></p>
+<p class="caption">Figure F. Lookup cost and table size (left), bits per entry and measured FPR
+(right) for 8/12/16-bit fingerprints at n = 10M.</p>
+
+<h2>Cuckoo Probe Variants</h2>
+<p>My first cuckoo lookup read the four slots of a bucket one at a time, unpacking each from the
+bit-packed table, and stopped after the first bucket if that one matched. Figure G times four
+versions of the probe on the same filter: one load per bucket (SWAR) or four slot reads, each
+with or without the early exit. In cache (100K keys), the SWAR probe of both buckets is the
+fastest by a clear margin: 17 to 18 ns, against 27 to 28 for slot-by-slot reads. Early exit makes
+it slower (21 to 33 ns), and slowest at 50% negatives, where whether the first bucket matches is
+least predictable.</p>
+<p>At 10M keys the result flips. For an all-positive stream, early exit takes 76 ns per lookup
+and checking both buckets takes 126. Skipping the second bucket for the roughly half of positive
+keys found in the first one saves a DRAM miss, and that is worth much more than the mispredicted
+branch. The advantage shrinks as negatives rise, since a negative has to check both buckets
+either way, and is gone at 90% negatives (103 vs 105 ns). So my default probe, the "optimized"
+branch-free one, is the right choice for cache-resident filters and the wrong one for a large
+filter that mostly sees positive queries. I kept it as the default, and every other cuckoo
+number in this report uses it.</p>
+<p class="noindent"><img src="PLOTS/3d_cuckoo_probe_variants.png" width="624"></p>
+<p class="caption">Figure G. Cuckoo lookup cost for four probe implementations at 100K keys (left)
+and 10M keys (right).</p>
+
+<h1>Cache Behavior</h1>
+<h2>Working-Set Sweep</h2>
+<p>Figure H grows the key set from 16K to 32M (filters from 17 KiB to 41 MiB) at the 1% target
+with 50% negatives. Since counters aren't available, the filter's size relative to the cache
+capacities is the explanation.</p>
+<p>While the filter fits in the L1 or L2, the cost is pure computation: 9 to 10 ns for XOR (one
+hash, three packed reads, two XORs), 16 to 18 ns for cuckoo (two buckets plus computing the
+alternate index), and 24 to 27 ns for Bloom (its mispredicted early exit at 50% negatives). Past
+the L2 (2 MiB) XOR rises to 15 to 17 ns, and once the filter is bigger than the L3 everything
+jumps: at 16M keys, 83 ns for XOR, 85 for Bloom and 133 for cuckoo. At 32M keys, 95, 118 and 142
+ns.</p>
+<p>The right panel shows median single-lookup latency. It stays at 24 to 70 ns up to 8M keys,
+which is L1/L2/L3 latency, and then jumps to 300 to 430 ns, which is DRAM. The jump comes
+earliest for cuckoo (8M keys, 10.4 MiB) and at 16M for the other two.</p>
+<p>Comparing the two panels gives memory-level parallelism. At 32M keys the XOR filter's median
+latency is 4.5 times its throughput cost, so about four and a half lookups are in flight at
+once. For cuckoo it is about 3 times. I can't measure why cuckoo overlaps less without counters.
+One explanation that fits the numbers: each cuckoo lookup executes about twice as many
+instructions as an XOR lookup (compare their in-cache costs), so fewer lookups fit in the
+processor's reorder window at once. That is a hypothesis, not a measurement.</p>
+<p class="noindent"><img src="PLOTS/4a_working_set.png" width="624"></p>
+<p class="caption">Figure H. Lookup throughput cost (left) and median single-lookup latency
+(right) against filter size, with the P-core L1D, L2 and L3 capacities marked.</p>
+
+<h2>Huge Pages</h2>
+<p>With 4 KiB pages, a random access to a 10 MiB table usually misses the TLB too, and the page
+walk adds its own memory accesses. Figure I backs the same filters with 2 MiB transparent huge
+pages (madvise; smaps_rollup confirmed the tables were huge-page backed). The effect is largest
+for a filter right at the edge of the L3. The 10M-key XOR filter goes from 57 to 33 ns per lookup
+(1.75×), and its median latency drops from 294 ns to 61 ns in two of three runs. That is consistent with the
+10.3 MiB filter, plus the page-table entries needed to reach it with 4 KiB pages, just exceeding
+what the L3 holds for this core, and fitting once huge pages remove most of those entries. It is
+an inference from timing, not a counter measurement. The
+Bloom filter at 10M improves 1.29×. Far past the L3 (32M keys), the gain is 1.09 to 1.20×,
+because the lookups go to DRAM either way. Well inside the caches (1M keys), it is under 1.1×.
+Huge pages don't change bits per entry at all, but on this laptop they're worth as much as a
+generation of fingerprint-width tuning for filters around the L3 size.</p>
+<p class="noindent"><img src="PLOTS/4b_huge_pages.png" width="624"></p>
+<p class="caption">Figure I. Lookup throughput cost (left) and median latency (right) with 4 KiB
+pages (light) and 2 MiB transparent huge pages (dark) at 1M, 10M and 32M keys.</p>
+
+<h1>Dynamic Behavior</h1>
+<h2>Insert and Delete vs. Load Factor</h2>
+<p>Figure J fills cuckoo filters of 1M and 10M slots with fresh keys, in windows of 1% of
+capacity, until an insert reports full. Then it deletes every key in random order. Every run
+ended with no false negatives at full load, and with a table verified to be all zeros after the
+last delete.</p>
+<p>Inserts stay cheap until the table is fairly full. Evictions start at about 25% load (one per
+thousand inserts) and grow exponentially, to 1 per insert near 80% and about 4.4 per insert at
+90%. Each eviction is another random access. The 10M-slot filter with 12-bit fingerprints
+inserts in 72 ns at 10% load, 120 ns at 50%, 449 ns at 80%, 1.35 µs at 90% and 4.7 µs at 95%.
+The 1M-slot filter, which fits in cache, follows the same curve at about a quarter of the cost:
+26 ns, 50, 87, 200 and 700 ns. Over a whole fill the average is only 1.1 to 1.3 evictions per
+insert, so the expensive part is concentrated in the last 10% of capacity.</p>
+<p>Delete cost doesn't depend on load at all: it is two bucket reads and one write. It averages
+54 to 61 ns at 1M slots and 92, 145 and 191 ns at 10M slots for f = 8, 12 and 16. At 10M the
+cost follows the table size (10, 15 and 20 MiB), which is the cache story again.</p>
+<p class="noindent"><img src="PLOTS/5a_cuckoo_insert_delete.png" width="624"></p>
+<p class="caption">Figure J. Cuckoo insert cost (left), evictions per insert (middle) and delete
+cost (right) against load factor for 8/12/16-bit fingerprints, 10M slots (solid) and 1M slots
+(dashed).</p>
+
+<h2>Occupancy and Overfilling</h2>
+<p>Figure K looks at what occupancy does to lookups. Cuckoo lookup cost barely moves with load,
+since a lookup reads the same two buckets whether they are full or empty. Its FPR, though, grows
+in proportion to the load, because a negative compares against more occupied slots. With 12-bit
+fingerprints and 10M slots it goes from 0.008% at 5% load to 0.188% at 95.9%, within 2% of the
+model from 20% load up (below that only a few hundred false positives are counted). So a cuckoo filter sized generously is also more accurate than one run near
+full.</p>
+<p>The Bloom filter has no notion of full. Sized for 1% at its design n, it reaches 1.0% there,
+4.8% at 1.5 times the design n and 12.4% at twice it, exactly as the blocked model predicts, and
+it keeps accepting keys the whole time. A cuckoo filter refuses an insert it can't place, which
+is a correctness signal the caller can act on. A Bloom filter just gets worse, silently. XOR has
+neither problem nor that flexibility: adding a key means a rebuild.</p>
+<p class="noindent"><img src="PLOTS/5b_occupancy_lookup_fpr.png" width="624"></p>
+<p class="caption">Figure K. Cuckoo lookup cost against load (left), cuckoo FPR against load with
+the model dotted (middle), and Bloom FPR when filled past its design size (right).</p>
+
+<h2>Maximum Load</h2>
+<p>Figure L measures the load at the first failed insert, for six fingerprint widths and three
+table sizes with five seeds each. For f = 6 and wider, every run reached 95.2 to 96.7%, and
+larger tables stop slightly earlier (about 96.4% at 64K slots, 95.7% at 10M). At f = 4 a large
+table fails early: the median is 89% at 10M slots, with one seed at 82%, and one 1M-slot run
+stopped at 63%. The alternate bucket is computed from the fingerprint, and a 4-bit fingerprint
+has only 15 nonzero values, so each bucket's keys can only move to 15 other buckets. That is too
+few choices to spread 2.5 million buckets evenly. My 94% sizing target is safe for any width of
+6 bits or more.</p>
+<p class="noindent"><img src="PLOTS/5c_cuckoo_max_load.png" width="560"></p>
+<p class="caption">Figure L. Load factor at the first failed insert against fingerprint width for
+64Ki, 1M and 10M slots (five seeds each; line = median).</p>
+
+<h1>Thread Scaling</h1>
+<p>All three filters are read-only during lookups, so threads can share them with no locks. I
+split 4 million queries evenly across 1, 2, 4 or 6 threads (50% negatives, 1% target). Figure M
+shows the result.</p>
+<table>
+<tr><th>Million lookups/s</th><th>1 thread</th><th>2 (two P-cores)</th><th>4 (+ SMT)</th><th>6 (+ LP E-cores)</th></tr>
+<tr><td>XOR, 1M keys</td><td>90.5</td><td>171 (1.9×)</td><td>190 (2.1×)</td><td>113 (1.2×)</td></tr>
+<tr><td>Cuckoo, 1M keys</td><td>44.2</td><td>97.4 (2.2×)</td><td>102 (2.3×)</td><td>53.1 (1.2×)</td></tr>
+<tr><td>Bloom, 1M keys</td><td>32.9</td><td>65.0 (2.0×)</td><td>93.0 (2.8×)</td><td>70.2 (2.1×)</td></tr>
+<tr><td>XOR, 10M keys</td><td>15.9</td><td>38.2 (2.4×)</td><td>57.7 (3.6×)</td><td>31.4 (2.0×)</td></tr>
+<tr><td>Cuckoo, 10M keys</td><td>9.7</td><td>21.4 (2.2×)</td><td>35.4 (3.6×)</td><td>21.4 (2.2×)</td></tr>
+<tr><td>Bloom, 10M keys</td><td>16.9</td><td>35.6 (2.1×)</td><td>50.6 (3.0×)</td><td>40.5 (2.4×)</td></tr>
+<tr><td>XOR, 32M keys</td><td>10.4</td><td>18.2 (1.7×)</td><td>17.6 (1.7×)</td><td>18.8 (1.8×)</td></tr>
+<tr><td>Cuckoo, 32M keys</td><td>7.1</td><td>12.5 (1.8×)</td><td>13.4 (1.9×)</td><td>13.1 (1.8×)</td></tr>
+<tr><td>Bloom, 32M keys</td><td>8.4</td><td>16.8 (2.0×)</td><td>20.7 (2.5×)</td><td>14.9 (1.8×)</td></tr>
+</table>
+<p>The two P-cores give about 2× everywhere, as expected with nothing shared but the L3 and
+memory. Hyperthreads help in two different ways. At 1M keys they help Bloom (2.0× to 2.8×),
+whose mispredicted branches leave execution slots idle for the sibling to use, and barely help
+XOR and cuckoo, which already keep the core busy. At 10M keys, at the edge of the L3, they help
+everything (3.0 to 3.6×): every lookup spends most of its time waiting on L3 or DRAM, and a
+second thread per core doubles the number of misses in flight. At 32M keys the throughput
+saturates at 13 to 21 million lookups per second whatever the thread count. That is the memory
+system's limit on random line accesses from these two cores, not a compute limit. The 2.4× on
+two cores for XOR at 10M is more than linear. My best guess is the clock: a single
+memory-stalled thread runs at a lower clock under this power profile than a busy two-core load
+does. I can't confirm that without counters.</p>
+<p>Adding the two low-power E-cores makes every cache-resident case slower (1.2 to 2.1× instead
+of 1.9 to 2.8×). The static split gives them as many queries as a P-core, they finish last, and
+everyone waits for them. This is the same straggler effect as in the matrix-multiplication
+project.</p>
+<p class="noindent"><img src="PLOTS/6a_thread_scaling.png" width="624"></p>
+<p class="caption">Figure M. Read-only lookup throughput against thread count at 1M, 10M and 32M
+keys, labelled with speedup over one thread.</p>
+
+<h1>AI-Resilience Checkpoint</h1>
+<h2>Bugs Caught During Implementation</h2>
+<p>Two bugs made it into the first version of the blocked Bloom filter, and both would have
+passed a typical test. No false negatives ever appeared, and lookups were fast. What caught them
+was comparing the measured FPR with the model.</p>
+<p>The first version picked the k bit positions inside a block by double hashing,
+p_i = a + i·d mod 512. That is a common textbook shortcut, and an assistant will suggest it
+readily. At 16 bits per key the self-test measured an FPR 2.3 times the model. Two keys that
+share the step d set overlapping arithmetic progressions in the same block, so their bits are
+correlated, and the damage grows with k. The pitfall experiment repeats the comparison with
+everything else equal: 1.16 times the correct FPR at 10 bits per key (k = 7), 2.6 times at 16
+(k = 11) and 6.4 times at 20 (k = 14).</p>
+<p>The replacement took each position from its own 9-bit field of a hash word, seven fields per
+word, and had a bug of its own. After seven fields the word had been shifted almost to zero, and
+I derived the next word from that leftover instead of from the original hash. So positions 8 and
+up were nearly the same for every key. The FPR at 16 bits per key was still 33% above the model,
+until the next word was derived from the original hash. After that fix, all three filters agree
+with their models (Figure A).</p>
+<p>The third surprise was the cuckoo probe discussed above. My branch-free "check both buckets"
+probe is the better choice in cache and loses by 1.7 times at 10M keys for positive-heavy
+traffic.</p>
+
+<h2>Four Pitfalls</h2>
+<p>Figure N measures four ways a filter, or the way it's evaluated, can look right and be wrong.
+Each comes with the fix used in my implementation.</p>
+<p><b>Losing a fingerprint on a failed insert.</b> When a cuckoo insert runs out of evictions,
+the fingerprint in hand is no longer the new key's. It belongs to some key that was inserted
+earlier. The obvious code reports "insert failed" and drops it. I ran that variant to its 20th
+failed insert: in all five seeds there were exactly 20 false negatives among keys that had been
+reported as inserted, one per failure. A filter is supposed to never have false negatives. My
+implementation keeps that fingerprint in a victim stash, refuses further inserts, and checks the
+stash on every lookup and delete. It had zero false negatives in every run.</p>
+<p><b>Deleting a key that was never inserted.</b> Cuckoo delete removes any matching
+fingerprint. If the key was never in the filter but happens to be a false positive, the delete
+removes another key's fingerprint, and that key becomes a false negative. Deleting 1M
+never-inserted keys from a 1M-key filter erased 2.83% of the members with 8-bit fingerprints and
+0.19% with 12-bit ones, which is just the FPR applied to the delete calls. The filter can't
+detect this. The rule is to delete only keys you know were inserted, for example after checking
+the authoritative store, and the API documents that.</p>
+<p><b>Bit positions inside a block.</b> The double-hashing result above: 1.2 to 6.4 times the FPR
+at the same memory.</p>
+<p><b>A 32-bit key universe.</b> Drawing 10M keys at random from 32-bit integers (for example by
+hashing IDs down to uint32) produces 11,609 duplicates, as the birthday bound predicts (about
+11,640). Duplicate keys make XOR peeling impossible: two identical keys always share all three
+slots, so neither slot is ever touched by only one key. The build failed all 10 attempts in all
+three seeds (47 s wasted each time), and only succeeded, on the first attempt, after
+deduplication. The same key universe also breaks FPR measurement. 10M random 32-bit queries
+contain about 23,000 real members, so counting every "yes" as a false positive reports 0.331%
+for a filter whose true FPR is 0.097% (model 0.098%), an overstatement of 3.4 times. My keys
+avoid both problems by construction: a 64-bit bijection over distinct counters, with negatives
+from a disjoint counter range.</p>
+<p class="noindent"><img src="PLOTS/7a_pitfalls.png" width="624"></p>
+<p class="caption">Figure N. The four pitfalls: false negatives after failed inserts, members lost
+to deleting non-members, Bloom FPR with double-hashed vs independent bit positions, and naive vs
+true FPR with 32-bit keys.</p>
+
+<h1>Conclusion</h1>
+<p>For a fixed key set, the XOR filter is the best on almost every axis I measured. It has the
+fewest bits for every target (8.6 bits per key for 0.78% FPR), an FPR exactly matching 2^−f, and
+the fastest lookups while it fits in cache (11 ns at 1M keys). Its costs are the slowest build
+(1.8 million keys per second at 10M), no inserts or deletes without a rebuild, three cache lines
+per lookup (which hurts single-lookup latency at the edge of the L3), and a build that can't
+handle duplicate keys at all. The cuckoo filter buys dynamic inserts and deletes for about 2 more
+bits per key at 1% FPR (fewer at lower FPR), lookups that are slower and use more memory, inserts
+that get expensive past about 80% load, and a hard capacity limit of about 96%. The blocked Bloom
+filter is the simplest and fastest to build, touches one cache line per lookup (the best median
+latency once filters leave the cache), and is competitive on space at high FPR. It loses ground
+below about 0.5%, can't delete, and degrades silently when overfilled.</p>
+<p>Performance is mostly a cache story. Each filter's lookup cost is set by whether it fits in
+the L2, the L3 or neither, and by how many lines a lookup must touch. Independent lookups overlap
+3 to 5 misses at a time, so throughput is 3 to 5 times better than single-lookup latency. Huge
+pages give up to 1.75× for a filter at the L3 edge, and hyperthreads help most where lookups
+wait on memory.</p>
+<p>The checkpoint showed that "no false negatives" isn't enough testing. All the problems in this
+project produced correct-looking answers, and were only caught by comparing measured FPRs with
+models, testing failure paths and generating keys and negatives correctly.</p>
+<p>The main limitations are these:</p>
+<ul>
+<li>Hardware counters were unavailable, so the cache explanations rest on footprints and sweeps.</li>
+<li>The power-saver profile lowers the clock during memory-bound phases, which inflates the
+DRAM-sized numbers somewhat compared with a performance profile.</li>
+<li>The laptop changed from AC to battery partway through the campaign.</li>
+<li>Only two physical cores were available.</li>
+<li>The keys are synthetic 64-bit integers rather than real keys.</li>
+<li>I implemented two of the three advanced filters (XOR and cuckoo). The quotient filter was out
+of scope.</li>
+</ul>
+
+<h1>Honest AI Usage</h1>
+<p>Claude (Anthropic, through Claude Code) did most of the hands-on work for this project. It
+wrote the three filters, the key generation, the self-test, the experiment modes, the run,
+analysis and plotting scripts, ran the measurement campaign, and drafted the methodology document
+and this report. Two of the problems described in the checkpoint were bugs in Claude's own first
+version of the Bloom filter (double-hashed bit positions, then a hash-word refill bug), caught by
+the self-test's comparison of measured and model FPR before any experiment ran. Claude also found
+that its first cuckoo lookup was slow, replaced it with the SWAR probe, and then found from the
+measurements that early exit beats that default at large sizes. Every number in this report comes
+from the raw CSV files through the analysis scripts. The code, raw data and scripts are in the
+repository, so every figure can be reproduced with one command.</p>
+
+</body>
+</html>

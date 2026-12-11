@@ -1,0 +1,97 @@
+test,result,detail,trial,ac_online,battery_pct,time
+packed_w1,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w2,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w3,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w4,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w5,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w6,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w7,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w8,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w9,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w10,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w11,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w12,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w13,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w14,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w15,pass,,1,1,62,2026-12-11T01:30:21-05:00
+packed_w16,pass,,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_6,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_6,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_6,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_6,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_6,pass,n=200000 fpr=0.0578 model=0.0575,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_10,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_10,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_10,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_10,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_10,pass,n=200000 fpr=0.00966 model=0.00957,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_16,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_16,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_16,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_16,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_bloom_16,pass,n=200000 fpr=0.000843 model=0.000825,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_4,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_4,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_4,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_4,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_4,pass,n=200000 fpr=0.0625 model=0.0625,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_8,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_8,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_8,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_8,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_8,pass,n=200000 fpr=0.00393 model=0.00391,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_12,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_12,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_12,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_12,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_12,pass,n=200000 fpr=0.000243 model=0.000244,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_16,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_16,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_16,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_16,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_xor_16,pass,n=200000 fpr=1.25e-05 model=1.53e-05,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_6,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_6,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_6,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_6,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_6,pass,n=200000 fpr=0.114 model=0.113,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_8,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_8,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_8,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_8,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_8,pass,n=200000 fpr=0.0291 model=0.0291,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_12,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_12,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_12,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_12,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_12,pass,n=200000 fpr=0.0018 model=0.00183,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_16,pass,n=0,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_16,pass,n=1,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_16,pass,n=7,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_16,pass,n=1000,1,1,62,2026-12-11T01:30:21-05:00
+nofn_fpr_cuckoo_16,pass,n=200000 fpr=0.000115 model=0.000115,1,1,62,2026-12-11T01:30:21-05:00
+target_0.050000,pass,bloom bpk=6.35 k=4 cuckoo f=8 xor f=5,1,1,62,2026-12-11T01:30:21-05:00
+target_0.010000,pass,bloom bpk=9.90 k=6 cuckoo f=10 xor f=7,1,1,62,2026-12-11T01:30:21-05:00
+target_0.001000,pass,bloom bpk=15.50 k=9 cuckoo f=13 xor f=10,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_full_then_empty_f6,pass,full at load 0.971, 3884 keys,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_full_then_empty_f8,pass,full at load 0.968, 3871 keys,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_full_then_empty_f12,pass,full at load 0.970, 3879 keys,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_full_then_empty_f16,pass,full at load 0.969, 3877 keys,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_random_ops,pass,200000 ops, 14734 left,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f2,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f3,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f4,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f5,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f6,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f7,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f8,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f9,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f10,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f11,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f12,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f13,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f14,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f15,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_swar_matches_scalar_f16,pass,,1,1,62,2026-12-11T01:30:21-05:00
+xor_rejects_duplicates,pass,,1,1,62,2026-12-11T01:30:21-05:00
+cuckoo_alt_involution,pass,m=12345,1,1,62,2026-12-11T01:30:21-05:00

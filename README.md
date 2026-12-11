@@ -54,6 +54,17 @@ OpenBLAS is used for performance context only. The optional GPU part was skipped
 - Plot manifest: [spmm/results/plots/MANIFEST.md](spmm/results/plots/MANIFEST.md)
 - Report: `spmm/report/ACS Report 5_ Dense vs. Sparse Matrix Multiplication.pdf`
 
+### 6. Approximate Membership Filters (A3): [`membership-filters/`](membership-filters/)
+A blocked Bloom filter (baseline), an XOR filter (static) and a cuckoo filter (dynamic, with delete),
+all implemented from scratch with bit-packed 1-16-bit fingerprints. Measures bits per entry vs.
+achieved FPR (XOR 8.6 bits/key for 0.78%), lookup throughput and p50-p99.9 latency vs. negative
+share, cache and huge-page effects (16K-32M keys), cuckoo insert/delete cost and evictions vs. load
+factor, read-only thread scaling, and an AI-resilience checkpoint (lost fingerprints on failed
+inserts, deleting non-members, double-hashed Bloom bits, 32-bit key universes).
+- Methodology, results and limitations: [membership-filters/report/methodology_and_results.md](membership-filters/report/methodology_and_results.md)
+- Plot manifest: [membership-filters/results/plots/MANIFEST.md](membership-filters/results/plots/MANIFEST.md)
+- Report: `membership-filters/report/ACS Report 6_ Approximate Membership Filters.pdf`
+
 ## Repository layout
 
 ```
@@ -80,10 +91,12 @@ cd ssd/scripts && ./run_all.sh
 cd os-cpu-features/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 # Project 5 (spmm): builds scalar and SIMD binaries, self-tests, then runs all experiments
 cd spmm/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+# Project 6 (membership-filters): ~45 min; self-test, then experiments 2-7
+cd membership-filters/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 ```
 
 ## Notes
 
-- Results depend on CPU core type, frequency, power state and background load. Projects 2-5
+- Results depend on CPU core type, frequency, power state and background load. Projects 2-6
   record these per run; project 1 did not pin CPUs or record power state (see its methodology).
 - Compiled binaries, the Python virtual environment and the SSD test file are git-ignored.

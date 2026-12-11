@@ -1,0 +1,14 @@
+pitfall,metric,value
+victim,stash false negatives (median),0.0
+victim,drop false negatives (median),20.0
+victim,drop failed inserts (median),20.0
+delete_nonmember,f=8 members lost %,2.8337999999999997
+delete_nonmember,f=12 members lost %,0.1853
+bloom_double_hash,bpk=10 k=7 fpr ratio,1.163200297856057
+bloom_double_hash,bpk=16 k=11 fpr ratio,2.5954586534116584
+bloom_double_hash,bpk=20 k=14 fpr ratio,6.441059602649006
+key32,duplicates (median),11609.0
+key32,naive FPR %,0.33053
+key32,true FPR %,0.097425921
+key32,model %,0.09765625
+key32,raw-key builds succeeded,0.0
