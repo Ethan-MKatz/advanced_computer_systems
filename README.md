@@ -65,6 +65,18 @@ inserts, deleting non-members, double-hashed Bloom bits, 32-bit key universes).
 - Plot manifest: [membership-filters/results/plots/MANIFEST.md](membership-filters/results/plots/MANIFEST.md)
 - Report: `membership-filters/report/ACS Report 6_ Approximate Membership Filters.pdf`
 
+### 7. Concurrent Data Structures and Memory Coherence (A4): [`concurrent-ds/`](concurrent-ds/)
+A separate-chaining hash table (find/insert/erase on uint64 keys) with a coarse-grained baseline
+(one global mutex or rwlock) and lock striping (256 padded mutex, spinlock or rwlock stripes).
+Randomized stress tests against sequential references and ThreadSanitizer; throughput, speedup,
+Amdahl and p50/p99 latency for lookup/insert/update/mixed workloads at 10^4-10^6 keys and 1-6
+threads; stripe-count and Zipf-skew sweeps; false sharing (padded vs packed counters and stripe
+locks, a global size counter); and an AI-resilience checkpoint (check-then-act duplicates that TSan
+misses, an unlocked reader that stress tests miss).
+- Methodology, results and limitations: [concurrent-ds/report/methodology_and_results.md](concurrent-ds/report/methodology_and_results.md)
+- Plot manifest: [concurrent-ds/results/plots/MANIFEST.md](concurrent-ds/results/plots/MANIFEST.md)
+- Report: `concurrent-ds/report/ACS Report 7_ Concurrent Data Structures and Memory Coherence.pdf`
+
 ## Repository layout
 
 ```
@@ -93,10 +105,12 @@ cd os-cpu-features/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all
 cd spmm/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 # Project 6 (membership-filters): ~45 min; self-test, then experiments 2-7
 cd membership-filters/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+# Project 7 (concurrent-ds): ~25 min; stress tests + TSan, then experiments 2-5
+cd concurrent-ds/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 ```
 
 ## Notes
 
-- Results depend on CPU core type, frequency, power state and background load. Projects 2-6
+- Results depend on CPU core type, frequency, power state and background load. Projects 2-7
   record these per run; project 1 did not pin CPUs or record power state (see its methodology).
 - Compiled binaries, the Python virtual environment and the SSD test file are git-ignored.

@@ -1,0 +1,342 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Write of size 8 at 0x7250000000f0 by thread T1:
+    #0 Table<SpinL>::insert(Node*) src/cht.cpp:152 (cht_tsan+0xb8a8) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:468 (cht_tsan+0xb8a8)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb8a8)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb8a8)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb8a8)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb8a8)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb8a8)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous read of size 8 at 0x7250000000f0 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0xbc4c) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc4c)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc4c)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc4c)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc4c)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc4c)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc4c)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 512 at 0x725000000000 allocated by main thread:
+    #0 aligned_alloc ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:822 (libtsan.so.2+0x545b3) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Table<SpinL>::Table(unsigned long, unsigned long, bool, bool) src/cht.cpp:123 (cht_tsan+0x1eba9) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 stress<SpinL> src/cht.cpp:427 (cht_tsan+0x18549) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #4 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #5 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:152 in Table<SpinL>::insert(Node*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000000 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0xbc60) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc60)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc60)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc60)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc60)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc60)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc60)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000000 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000010 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0xbc6e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc6e)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc6e)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc6e)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc6e)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc6e)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc6e)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000010 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:180 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000008 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0xbc85) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc85)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc85)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc85)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc85)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc85)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc85)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000008 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000018 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0xbc60) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc60)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc60)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc60)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc60)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc60)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc60)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000018 by thread T1:
+    #0 operator() src/cht.cpp:468 (cht_tsan+0xb691) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb691)
+    #2 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb691)
+    #3 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb691)
+    #4 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb691)
+    #5 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb691)
+    #6 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000028 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0xbc6e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc6e)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc6e)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc6e)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc6e)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc6e)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc6e)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000028 by thread T1:
+    #0 Table<SpinL>::insert(Node*) src/cht.cpp:152 (cht_tsan+0xb883) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:468 (cht_tsan+0xb883)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb883)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb883)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb883)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb883)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb883)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:180 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946673)
+  Read of size 8 at 0x72c800000020 by thread T3:
+    #0 Table<SpinL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0xbc85) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0xbc85)
+    #2 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xbc85)
+    #3 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xbc85)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xbc85)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xbc85)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xbc85)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000020 by thread T1:
+    #0 operator() src/cht.cpp:468 (cht_tsan+0xb69e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb69e)
+    #2 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb69e)
+    #3 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb69e)
+    #4 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb69e)
+    #5 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb69e)
+    #6 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0xb73e) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0xb73e)
+    #3 __invoke_impl<void, stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0xb73e)
+    #4 __invoke<stress<SpinL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0xb73e)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0xb73e)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0xb73e)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0xb73e)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946677, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+  Thread T1 (tid=2946675, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<SpinL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c7f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:544 (cht_tsan+0x19c7f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c7f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<SpinL>::find_unlocked(unsigned long, unsigned long*)
+==================
+ThreadSanitizer: reported 7 warnings

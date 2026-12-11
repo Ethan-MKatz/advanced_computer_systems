@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ACS Report 7: Concurrent Data Structures and Memory Coherence</title>
+</head>
+<body>
+
+<p class="title">Concurrent Data Structures and Memory Coherence</p>
+<p class="author">Ethan Katz</p>
+
+<h1 class="brk">Table of Contents</h1>
+<p class="toc1">Introduction</p>
+<p class="toc1">Design</p>
+<p class="toc2">The Hash Table</p>
+<p class="toc2">Synchronization Strategies</p>
+<p class="toc2">Invariants, Lock Ordering and Memory Safety</p>
+<p class="toc2">Benchmark Harness</p>
+<p class="toc1">Correctness</p>
+<p class="toc2">Randomized Stress Tests</p>
+<p class="toc2">ThreadSanitizer</p>
+<p class="toc1">Scaling</p>
+<p class="toc2">Throughput and Speedup</p>
+<p class="toc2">Amdahl's Law</p>
+<p class="toc2">Insert-Only and the Single-Thread Baseline</p>
+<p class="toc2">Dataset Size</p>
+<p class="toc2">Tail Latency</p>
+<p class="toc1">Contention and Hot Spots</p>
+<p class="toc2">Stripe Count</p>
+<p class="toc2">Key Skew</p>
+<p class="toc2">Reader-Writer Locks</p>
+<p class="toc1">Memory Coherence and False Sharing</p>
+<p class="toc2">Counter Microbenchmark</p>
+<p class="toc2">False Sharing Inside the Table</p>
+<p class="toc2">A Global Size Counter</p>
+<p class="toc1">AI-Resilience Checkpoint</p>
+<p class="toc2">Check-Then-Act</p>
+<p class="toc2">An Unlocked Reader</p>
+<p class="toc2">A Benchmark Bug</p>
+<p class="toc1">Conclusion</p>
+<p class="toc1">Honest AI Usage</p>
+
+<h1 class="brk">Introduction</h1>
+<p>A data structure shared by several threads needs synchronization, and the simplest correct
+choice, one lock around everything, turns the structure into a serial bottleneck. This report
+takes a concurrent hash table and compares that coarse-grained baseline against lock striping,
+where many locks each protect part of the table, with three kinds of lock. The questions are how
+much striping actually buys on this machine, what limits it, and how much of the cost of a
+concurrent operation is the cache-coherence protocol moving cache lines between cores rather than
+threads waiting for each other. Alongside performance, I test correctness with randomized stress
+tests against sequential references and with ThreadSanitizer, and I look at bugs that pass one of
+those checks but not the other.</p>
+<p>I measured on a ThinkPad X1 Carbon Gen 13 with an Intel Core Ultra 7 255U, running Ubuntu
+24.04 (Linux 6.17) with g++ 13.3 and glibc pthreads. Only CPUs 0 to 3 and 12 to 13 were available
+to my shell: two P-cores with two hyperthreads each (48 KiB L1D and 2 MiB L2 per core, and a 12
+MiB L3 shared with the other big cores) and two low-power E-cores. Threads are pinned in a fixed
+order, so the thread counts mean: 1 (one P-core), 2 (both P-cores), 4 (plus their hyperthreads)
+and 6 (plus the two low-power E-cores). Eight and sixteen threads aren't possible here. The whole
+campaign ran on battery power (74% down to 65%) with the power-saver profile, and the clock read
+1.8 to 1.9 GHz in every hash-table benchmark run. Every raw row records the AC state, battery level and measured frequency.</p>
+<p>Hardware performance counters are blocked on this machine (perf_event_paranoid = 4, no root),
+so I can't report LLC misses, cycles or coherence events. Instead I measure coherence costs
+directly with a false-sharing microbenchmark, and analyse them with controlled changes to memory
+layout and thread placement. Valgrind (Helgrind) isn't installed, so race detection uses
+ThreadSanitizer.</p>
+<p>Every number in this report comes from the raw CSV files through the analysis scripts.
+Benchmark configurations ran three times with different seeds (five for the race experiment),
+and the plots show medians with interquartile ranges unless they say otherwise.</p>
+
+<h1>Design</h1>
+<h2>The Hash Table</h2>
+<p>The table maps 64-bit integer keys to 64-bit values with three operations: find(k) returns
+the value if k is present, insert(k, v) adds k unless it is already present, and erase(k) removes
+it. It uses separate chaining: an array of bucket heads, each pointing to a singly linked list of
+24-byte nodes (key, value, next). The number of buckets is fixed when the table is created, a
+power of two at least twice the expected number of keys, so the load factor stays below 0.5 and
+chains are short. The table never resizes. Resizing a striped table safely means taking every
+stripe lock in a fixed order, which I left out to keep the comparison about steady-state
+operations. A key's bucket comes from the murmur3 finalizer of the key.</p>
+<p>Nodes come from per-thread pools so that malloc's own locking doesn't hide the table's
+behaviour. A thread pops a node from its pool before an insert and pushes an erased node back
+after the erase has released its lock. Nodes migrate between pools (one thread inserts, another
+erases), but each free list is only touched by its owner, and node memory is never returned to
+the operating system while the table exists.</p>
+
+<h2>Synchronization Strategies</h2>
+<p>The table is a template over a lock type, with S stripe locks. Bucket b is protected by lock
+b mod S, so with S = 1 there is one global lock, which is the required <b>coarse-grained
+baseline</b>. With S = 256, consecutive buckets go to different locks, and an operation only
+blocks another when both hash to the same one of 256 stripes. That is <b>lock striping</b>, the
+fine-grained strategy. I used three lock types:</p>
+<ul>
+<li><b>std::mutex</b> (40 bytes), glibc's futex-based mutex. A contended thread spins briefly and
+then sleeps in the kernel.</li>
+<li><b>A test-and-test-and-set spinlock</b> (4 bytes, my own). It spins on a plain load with a
+pause instruction and only attempts the atomic exchange when the lock looks free, so waiters
+read a shared copy of the line rather than fighting over it.</li>
+<li><b>std::shared_mutex</b> (56 bytes), a reader-writer lock. find() takes it in shared mode, so
+lookups on the same stripe can run at the same time; insert and erase take it exclusively.</li>
+</ul>
+<p>The benchmarked strategies are coarse (one std::mutex), coarse_rw (one std::shared_mutex),
+striped (256 std::mutex), striped_spin (256 spinlocks) and striped_rw (256 std::shared_mutex).
+By default every stripe lock sits on its own 64-byte cache line. The false-sharing experiments
+also build a packed variant with the locks back to back. Each stripe also keeps a count of its
+nodes, in a padded slot, updated under its lock. An optional global atomic size counter models a
+common design mistake.</p>
+
+<h2>Invariants, Lock Ordering and Memory Safety</h2>
+<p>The table's correctness rests on four invariants, which validate() checks after every
+benchmark and stress run:</p>
+<ul>
+<li><b>I1.</b> Every node reachable from bucket b has a key that hashes to b.</li>
+<li><b>I2.</b> A key appears at most once in the table.</li>
+<li><b>I3.</b> Each stripe's count equals the number of nodes in that stripe's buckets.</li>
+<li><b>I4.</b> For a benchmark run, keys prefilled + successful inserts − successful erases
+equals the final size (conservation).</li>
+</ul>
+<p>All four depend on one rule: a bucket's chain, and its stripe's count, are only read or
+written by a thread that holds that stripe's lock. insert() searches the chain for the key and
+links the new node under the same lock, so the check and the act are atomic, which is what keeps
+I2 true.</p>
+<p><b>Lock ordering and deadlock.</b> Every operation acquires exactly one stripe lock, and
+acquires no other lock while holding it. Node allocation happens before locking and node
+recycling after unlocking, so even the pools are never touched inside a critical section. With
+at most one lock held per thread, the waits-for graph can't contain a cycle, so deadlock is
+impossible. An operation that needed two stripes (resizing, or moving a key) would have to take
+them in increasing stripe order.</p>
+<p><b>Memory safety.</b> An erased node is unlinked under its stripe lock and only recycled
+after that lock is released. Every thread that could be walking that chain holds the same lock,
+so no reader can still have a pointer to the node when it is reused. Node memory is never freed
+while the table exists. The argument only holds if every reader takes the lock. Readers that
+skip it are the second pitfall in the AI-resilience section, and they break exactly this
+argument.</p>
+
+<h2>Benchmark Harness</h2>
+<p>A benchmark run builds the table, prefills it, starts T pinned threads behind a barrier and
+lets them run for 0.4 seconds. Each thread works through its own pregenerated stream of 2^18
+operations (looping as needed), so random-number generation isn't timed. The key space is 2n,
+and the prefill inserts about half of it (keys selected by a hash bit), so the table holds about
+n keys and a random key is present about half the time. The workloads are:</p>
+<ul>
+<li><b>Lookup-only:</b> 100% find (about 50% hits).</li>
+<li><b>Insert-only:</b> repeated rounds of: clear the table (untimed), then the threads insert n
+fresh distinct keys between them (timed). Every insert succeeds.</li>
+<li><b>Update-heavy:</b> 50% insert, 50% erase, so the size stays about n.</li>
+<li><b>Mixed 70/30:</b> 70% find, 15% insert, 15% erase.</li>
+</ul>
+<p>Sizes are n = 10^4, 10^5 and 10^6 keys. Including the bucket array, the table occupies about
+0.5 MiB, 4.4 MiB and 40 MiB: inside one core's L2, inside the L3, and far larger than the L3.
+Throughput counts all operations by all threads. For latency, every 16th operation is timed with
+the time-stamp counter, which gives the p50, p95, p99 and p99.9 per run. After the run,
+validate() checks I1 to I4, and a run that fails any of them exits with an error, which would
+stop the campaign. None did.</p>
+
+<h1>Correctness</h1>
+<h2>Randomized Stress Tests</h2>
+<p>The stress tests use a deliberately crowded table: 64 buckets, 512 possible keys and 1, 4 or
+64 stripes, so chains are long, stripes cover many buckets and threads collide constantly. Each
+thread does 200,000 random operations (40% insert, 40% erase, 20% find) in one of two modes:</p>
+<ul>
+<li><b>Disjoint:</b> each thread owns the keys k with k mod T equal to its id, and keeps its own
+sequential reference map. Since no other thread touches its keys, every single return value
+(insert succeeded or not, erase found the key or not, find's value) must match the reference
+exactly, and it is checked immediately. At the end, the table must equal the union of the
+references.</li>
+<li><b>Shared:</b> all threads use the same 512 keys, so outcomes depend on the interleaving and
+can't be predicted. Instead, each thread counts its successful inserts and erases per key. For
+every key, the total over all threads (inserts minus erases) must be 0 or 1, and it must be 1
+exactly when the key is in the final table. A find must return the value that was stored with
+the key.</li>
+</ul>
+<p>I ran every combination of lock type (mutex, spin, rw), stripe count (1, 4, 64), mode and
+thread count (2, 4, 6) with three seeds.</p>
+<table>
+<tr><th>Lock</th><th>Mode</th><th>Runs passed</th><th>Operations</th><th>Return mismatches</th><th>State mismatches</th><th>Duplicates</th></tr>
+<tr><td>std::mutex</td><td>disjoint</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>std::mutex</td><td>shared</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>spinlock</td><td>disjoint</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>spinlock</td><td>shared</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>std::shared_mutex</td><td>disjoint</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>std::shared_mutex</td><td>shared</td><td>27 / 27</td><td>21.6M</td><td>0</td><td>0</td><td>0</td></tr>
+</table>
+<p>All 162 runs, 130 million operations in total, passed with no mismatched return values, no
+wrong final states and no invariant violations. Every benchmark run in the rest of the report
+also passed validate(), including the conservation check I4.</p>
+
+<h2>ThreadSanitizer</h2>
+<p>ThreadSanitizer (TSan) instruments every memory access and reports two accesses to the same
+address from different threads, at least one a write, that aren't ordered by synchronization. On
+this kernel a TSan binary dies at startup ("unexpected memory mapping") because the kernel's
+mmap address randomization collides with TSan's fixed shadow-memory layout, so I ran it under
+setarch -R, which disables address randomization for that process only. Helgrind would have
+been a second opinion, but Valgrind isn't installed and I have no root to install it.</p>
+<p>I ran the TSan build (-O1 -g -fsanitize=thread) with 4 threads for every lock type with 1 and
+4 stripes, on the two correct stress modes and on two deliberately broken variants that the
+checkpoint section describes.</p>
+<table>
+<tr><th>Variant</th><th>Runs</th><th>Runs with TSan warnings</th><th>Warnings</th><th>Validation failed</th></tr>
+<tr><td>Correct table, disjoint</td><td>6</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>Correct table, shared</td><td>6</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>Check-then-act insert</td><td>6</td><td>0</td><td>0</td><td>6</td></tr>
+<tr><td>Unlocked find</td><td>6</td><td>6</td><td>42</td><td>0</td></tr>
+</table>
+<p>TSan was silent on the correct table with every lock type. The two broken variants are the
+interesting part: each one is caught by exactly one of the two tools, and missed by the
+other.</p>
+<h1>Scaling</h1>
+<h2>Throughput and Speedup</h2>
+<p>Figure A shows the main result at n = 10^5 keys for all five strategies and four workloads,
+and Figure B shows the same data as speedup over each strategy's own single-thread throughput.
+The table below gives the numbers in millions of operations per second.</p>
+<table>
+<tr><th>Mops/s at 1 / 2 / 4 / 6 threads</th><th>Lookup-only</th><th>Insert-only</th><th>Update-heavy</th><th>Mixed 70/30</th></tr>
+<tr><td>coarse (1 mutex)</td><td>14.5 / 5.1 / 4.7 / 1.7</td><td>19.7 / 6.2 / 4.7 / 2.0</td><td>13.1 / 4.3 / 3.7 / 1.6</td><td>14.0 / 4.6 / 4.0 / 1.9</td></tr>
+<tr><td>coarse_rw (1 rwlock)</td><td>13.6 / 5.9 / 4.9 / 4.3</td><td>15.3 / 4.5 / 3.4 / 1.6</td><td>11.6 / 3.3 / 2.8 / 1.2</td><td>12.4 / 2.2 / 1.4 / 0.8</td></tr>
+<tr><td>striped (256 mutexes)</td><td>13.4 / 22.2 / 35.2 / 17.3</td><td>17.7 / 17.9 / 17.4 / 7.8</td><td>13.5 / 19.8 / 19.4 / 11.8</td><td>13.9 / 20.3 / 26.9 / 14.6</td></tr>
+<tr><td>striped_spin (256 spinlocks)</td><td>19.3 / 39.1 / 57.9 / 17.8</td><td>28.7 / 27.0 / 24.4 / 8.9</td><td>18.3 / 28.0 / 28.7 / 17.8</td><td>19.4 / 33.7 / 38.6 / 19.5</td></tr>
+<tr><td>striped_rw (256 rwlocks)</td><td>14.3 / 26.4 / 36.4 / 26.7</td><td>14.2 / 14.2 / 16.4 / 7.7</td><td>11.7 / 17.8 / 19.1 / 8.4</td><td>11.1 / 17.8 / 20.7 / 12.5</td></tr>
+</table>
+<p><b>The coarse lock gets slower with every thread.</b> With one thread, a global mutex costs
+almost nothing: the coarse and striped mutex tables run at the same speed (14.0 and 13.9 million
+mixed operations per second). With two threads on two cores, the coarse table doesn't stay at
+that speed, it falls to a third of it (4.6 million). Two threads can't do more work than one
+through a single lock, but they shouldn't do less, and the reason they do is coherence. Every
+operation now starts by moving the lock's cache line from the other core, and the table's data
+moves with it: the bucket and nodes the previous holder just touched are dirty in the other
+core's cache. When the lock is busy, std::mutex puts the waiter to sleep in the kernel and the
+releaser has to wake it, which costs microseconds. That is visible in Figure D: on lookup-only, the coarse
+table's p99 latency rises from about 390 ns at 1 thread to 2.8 µs at 2, 10 µs at 4 and 25 µs at
+6 threads, while its median only goes from 90 to 230 ns. Most operations get the lock quickly,
+and a few wait through a sleep and wake-up.</p>
+<p><b>Striping scales, but not linearly.</b> With 256 stripes, two threads rarely want the same
+lock, and the striped tables gain 1.5 to 2 times on the two P-cores (Figure B). Adding the two
+hyperthreads (4 threads) helps lookups most: 2.6 to 3.0 times over one thread, because a
+lookup in a 4.4 MiB table mostly waits for cache misses, and a second hyperthread can use the
+core while the first waits. Update-heavy gains almost nothing from hyperthreads (1.4 to 1.6
+times at both 2 and 4 threads), because every operation writes shared lines and the limit is
+coherence traffic, not idle execution units. Spinlock stripes are the fastest at 1 to 4 threads
+on every workload. A test-and-test-and-set lock is a few inlined instructions, while
+std::mutex is a call into glibc with its own bookkeeping, so the spinlock table is faster even
+with one thread (19.3 against 13.4 million lookups per second).</p>
+<p><b>The E-cores make everything worse.</b> At 6 threads every strategy loses throughput, often
+falling back to its 1-thread level. The two extra cores are low-power E-cores outside the
+P-cores' 12 MiB L3, so every line they share with the P-cores has to cross the chip's fabric,
+and they are much slower to finish a critical section. Spinlocks suffer most: lookup throughput
+falls from 57.9 million at 4 threads to 17.8 at 6. When a slow E-core holds a stripe, P-core
+threads that need it spin instead of sleeping, and their spinning reads keep pulling the lock
+line across the fabric. The 6-thread results are also the least reproducible. I ran the whole
+scaling experiment twice (see the benchmark bug below), and 167 of the 180 configurations that
+the fix didn't touch agreed within 20% between the two campaigns. Ten of the 13 that didn't were
+6-thread points, mostly spinlocks: striped_spin mixed at n = 10^4 gave 24.9 million operations
+per second in one campaign and 8.6 in the other. Only the 1- to 4-thread results support firm
+conclusions.</p>
+<p class="noindent"><img src="PLOTS/2a_throughput_vs_threads.png" width="624"></p>
+<p class="caption">Figure A. Throughput against threads for the five strategies and four
+workloads at n = 10^5 keys. Median of 3 seeds; whiskers show the interquartile range.</p>
+<p class="noindent"><img src="PLOTS/2b_speedup_amdahl.png" width="624"></p>
+<p class="caption">Figure B. Speedup over each strategy's own 1-thread throughput (log scale).
+The dotted line is ideal scaling on two physical cores, and the dashed lines are the Amdahl
+curves implied by each striped strategy's 2-thread speedup.</p>
+
+<h2>Amdahl's Law</h2>
+<p>Amdahl's law says that if a fraction f of the work is serial, P processors give a speedup of
+at most 1 / (f + (1 − f) / P). Only the step from 1 to 2 threads adds a real processor here, so I
+estimate f from the 2-thread speedup S2 as f = 2 / S2 − 1.</p>
+<table>
+<tr><th>Implied serial fraction f (n = 10^5)</th><th>Lookup-only</th><th>Update-heavy</th><th>Mixed 70/30</th><th>Insert-only</th></tr>
+<tr><td>striped (S2)</td><td>0.21 (1.66×)</td><td>0.37 (1.47×)</td><td>0.36 (1.47×)</td><td>0.97 (1.01×)</td></tr>
+<tr><td>striped_spin (S2)</td><td>0.00 (2.03×)</td><td>0.30 (1.53×)</td><td>0.15 (1.74×)</td><td>1 (0.94×)</td></tr>
+<tr><td>striped_rw (S2)</td><td>0.08 (1.86×)</td><td>0.31 (1.52×)</td><td>0.24 (1.61×)</td><td>1 (1.00×)</td></tr>
+<tr><td>coarse (S2)</td><td>1 (0.35×)</td><td>1 (0.33×)</td><td>1 (0.33×)</td><td>1 (0.31×)</td></tr>
+<tr><td>coarse_rw (S2)</td><td>1 (0.43×)</td><td>1 (0.29×)</td><td>1 (0.18×)</td><td>1 (0.29×)</td></tr>
+</table>
+<p>Taken literally, the striped tables have 15 to 37% serial work on the write-heavy workloads.
+That is not what is actually happening, and the numbers show why. With 256 stripes, two threads
+want the same lock for under 1% of operations, so almost no time is spent waiting for each
+other. What changes from 1 to 2 threads is the cost of each operation. In the mixed workload the
+median operation latency of the striped mutex table rises from 94 to 130 ns, and in update-heavy
+from 98 to 149 ns. Each operation now has some chance of finding its lock line, bucket line,
+nodes or stripe counter dirty in the other core's cache and having to fetch it from there. That
+coherence tax behaves like serial work in Amdahl's formula, because it grows with the number of
+threads touching the same lines, but it is spread over every operation rather than sitting in a
+serial section. It is also why the write-heavy workloads show the largest f: reads can share a
+line in both caches, and writes can't.</p>
+<p>The coarse table is the opposite extreme. Its f is 1 by construction, since every operation
+is serialized by one lock, and its speedups below 1 show that Amdahl's law is optimistic for
+lock-based code. Amdahl assumes the serial part costs the same no matter how many threads are
+waiting, but a contended lock gets more expensive, because of the lock hand-off, the data moving
+with it and the futex sleeps. The lookup speedup of 2.03 for spinlock stripes, slightly above
+the ideal 2, is the reverse effect: two cores have two L2 caches, so more of the 4.4 MiB table
+stays close to the core that needs it.</p>
+
+<h2>Insert-Only and the Single-Thread Baseline</h2>
+<p>Insert-only is the one workload where striping didn't scale at n = 10^5: the striped tables
+stay at 0.94 to 1.01 times their 1-thread speed at 2 threads, even though each thread inserts
+its own distinct keys. It isn't lock contention, since 256 stripes rarely collide. The size
+dependence points to the cause. For striped mutexes, the 2-thread speedup is 0.70 at n = 10^4,
+1.01 at 10^5 and 1.33 at 10^6 (1.77 at 4 threads). The median insert latency doubles from 1 to
+2 threads at 10^5 (78 to 147 ns) but barely moves at 10^6 (327 to 345 ns).</p>
+<p>Insert-only is the only workload in which every operation writes: it dirties a bucket line,
+a new node and a stripe counter. Each round starts from a table just cleared by the main thread,
+and with one thread nearly all of those lines can be served from a cache close by. Its
+1-thread result is the most cache-friendly number in the whole experiment (17.7 million inserts
+per second, faster than lookups at 13.4). With two cores, about half of the lines each thread
+writes were last written by the other core, so they have to be fetched from its cache and
+invalidated there. At n = 10^4 the table fits in one L2, so that transfer is a large fraction of
+each operation's cost. At 10^6 every insert already misses to DRAM with one thread, so the extra
+coherence miss costs relatively less, and the two cores' extra memory parallelism wins. Without
+hardware counters I can't count the misses directly, but the latency and the size dependence
+agree with this explanation, and the counter microbenchmark below measures the cost of a
+cross-core write directly (about 85 ns).</p>
+
+<h2>Dataset Size</h2>
+<p>Figure C repeats the comparison at n = 10^4, 10^5 and 10^6 keys (0.5, 4.4 and 40 MiB). With
+one thread, every strategy gets 3 to 6 times slower from 10^4 to 10^6: striped mutex lookups go from 19.7 million per second at 10^4 to 13.4 at 10^5 and 3.8 at 10^6. At the
+same time, striping's gain over one thread grows with size. At 4 threads the striped mutex
+table is 1.7 times its 1-thread speed on lookups at 10^4, 2.6 times at 10^5 and 2.7 times at
+10^6, and on update-heavy 1.4, 1.4 and 2.6 times. When each operation waits for DRAM, the time
+spent in coherence transfers is a smaller share of it, and more threads mean more misses in
+flight. Even the coarse table degrades less at 10^6 (0.4 to 0.5 times its 1-thread speed at 4
+threads, against 0.16 to 0.28 at 10^4), since a lock hand-off is cheap next to a DRAM miss. The
+striped mutex table stays 5 to 8 times faster than the coarse one at 4 threads at every size,
+except insert-only at 10^4 (2.6 times).</p>
+<p class="noindent"><img src="PLOTS/2c_dataset_size.png" width="624"></p>
+<p class="caption">Figure C. Throughput against dataset size at 1 thread (dotted) and 4 threads
+(solid), for each workload.</p>
+
+<h2>Tail Latency</h2>
+<p>Figure D shows the p50 and p99 latency of single operations for lookup-only and mixed. For the
+striped tables the p99 stays within 2 to 5 times the median up to 4 threads (for example 501 ns
+against 153 ns for striped mutexes on mixed at 4 threads). For the coarse mutex it is 10 µs
+against a 306 ns median at 4 threads, 33 times. The coarse reader-writer lock on mixed is the
+extreme case: its p99 is 47 µs at 4 threads and 153 µs at 6. Writers wait for a gap in a steady
+stream of readers. I explain that under reader-writer locks below. At 6 threads every strategy's
+p99 approaches or passes 1 µs, as operations queue behind a lock held by a slow E-core.</p>
+<p class="noindent"><img src="PLOTS/2d_latency.png" width="624"></p>
+<p class="caption">Figure D. Per-operation latency for lookup-only (left) and mixed 70/30 (right),
+n = 10^5: p99 solid, p50 dotted, log scale. Every 16th operation is timed.</p>
+<h1>Contention and Hot Spots</h1>
+<h2>Stripe Count</h2>
+<p>Figure E keeps the table, the workload (mixed 70/30, n = 10^5) and the padding fixed and
+changes only the number of stripe locks, from 1 (the coarse baseline) to 4096. Going from 1 to 64
+stripes multiplies throughput by 5 to 12 times, depending on the lock type and thread count. With
+4 threads, the std::mutex table goes from 4.1 to 19.8 million operations per second, the
+spinlock table from 6.2 to 33.5, and the reader-writer table from 1.4 to 16.5. More stripes keep
+helping well past the point where lock collisions should be rare: the mutex table reaches 31.6 at
+4096 stripes and the spinlock table 44.2.</p>
+<p>Simple collision arithmetic doesn't explain that. With 4 threads and 256 stripes, the chance
+that a given operation finds its stripe held by another thread is under 2%, so stripes 256 to
+4096 can't be reducing waiting much. What they reduce is <b>coherence traffic on the lock
+lines</b>. Every acquire and release writes the lock's cache line. If the last thread to take
+that stripe ran on another core, the line has to move across first, even when nobody is waiting.
+With S stripes and T threads, the chance that the previous holder of a stripe was a different
+thread only drops once each thread's recent stripes stop overlapping. That takes stripes in the
+thousands, not the tens. The spinlock dip at 256 stripes with 4 threads is one bimodal point:
+the three trials gave 11, 24 and 40 million operations per second, while 64 and 1024 stripes
+were tight. I treat it as noise from the battery-powered run, not a trend.</p>
+<p>At 6 threads every curve is lower, and the spinlock table flattens out above 64 stripes. That
+is the E-core effect discussed under scaling. The two low-power cores are slow and sit outside
+the P-cores' L2s, so every line they touch has to come from farther away.</p>
+<p class="noindent"><img src="PLOTS/3a_stripe_count.png" width="624"></p>
+<p class="caption">Figure E. Mixed 70/30 throughput against the number of padded stripe locks,
+for each lock type, at 4 and 6 threads (n = 10^5). 1 stripe is the coarse-grained baseline.</p>
+
+<h2>Key Skew</h2>
+<p>Uniform keys spread operations evenly over the stripes. Real workloads usually don't, so
+Figure F repeats the mixed workload with keys drawn from a Zipf(0.99) distribution over the same
+2n key space, using the YCSB generator. With that skew the single hottest key receives about 7%
+of all operations, and the stripe that holds it receives at least that much. The hot stripe is a
+small coarse lock inside the striped table.</p>
+<p>The effect depends on the lock type. The std::mutex stripes lose 14% of their throughput at 4
+threads (27.2 to 23.5 million operations per second), and their p99 latency more than doubles
+(522 ns to 1.2 µs). The reader-writer stripes suffer most at 6 threads: throughput falls from
+15.4 to 4.5 million and p99 rises from 1.5 µs to 12.6 µs, more than 8 times, because skewed
+writers now queue behind a crowd of readers on the same stripe. The spinlock stripes are hurt
+least: 39.6 to 38.9 million at 4 threads, with p99 rising only from 314 to 385 ns. A spinlock
+hand-off is just a cache-line transfer. A contended std::mutex or std::shared_mutex can put the
+waiter to sleep in the kernel (futex), and waking it costs microseconds, which is exactly what
+the p99 shows. The coarse table hardly notices the skew, since everything already goes through
+one lock, but its p99 is already 10 µs at 4 threads and 26 µs at 6.</p>
+<p>Under skew at 1 thread every strategy gets slightly faster: hot keys stay in the cache.</p>
+<p class="noindent"><img src="PLOTS/3b_skew.png" width="624"></p>
+<p class="caption">Figure F. Throughput (left) and p99 latency (right, log scale) for uniform
+keys (light) and Zipf(0.99) keys (dark), mixed 70/30, n = 10^5.</p>
+
+<h2>Reader-Writer Locks</h2>
+<p>A reader-writer lock should help a read-mostly workload. Here it mostly doesn't, for two
+reasons. First, std::shared_mutex is not cheaper for readers: a shared acquire still does an
+atomic read-modify-write on the lock word (the reader count), so concurrent readers of one lock
+still bounce its cache line between cores. They only avoid waiting for each other. With one
+global reader-writer lock, lookup-only throughput falls from 13.6 million operations per second
+at 1 thread to 4.9 at 4 threads, almost exactly like the global mutex. Second, glibc's
+shared_mutex prefers readers. In the coarse mixed workload, 70% of the operations are reads, so
+writers wait for a gap in a constant stream of readers. That makes coarse_rw the worst strategy
+on mixed at every thread count above 1 (1.4 million operations per second at 4 threads, against
+4.0 for the plain global mutex). Striped reader-writer locks are competitive on lookup-only, and
+the best strategy on lookup at 6 threads, but they never beat padded spinlocks and lose to plain
+mutexes on every write-heavy workload, because an exclusive acquire of a shared_mutex costs
+more than a mutex.</p>
+
+<h1>Memory Coherence and False Sharing</h1>
+<h2>Counter Microbenchmark</h2>
+<p>The cleanest way to see the coherence cost without hardware counters is to time it. In Figure
+G, each thread does 10 million relaxed atomic increments. In the padded layout every counter has
+its own 64-byte line. In the packed layout the counters are 8 bytes apart, so they share one
+line, but no two threads ever touch the same counter (false sharing). In the shared layout all
+threads increment one counter (true sharing). I also controlled where the threads run.</p>
+<table>
+<tr><th>ns per increment, per thread</th><th>Padded</th><th>Packed (false sharing)</th><th>Shared (true sharing)</th></tr>
+<tr><td>1 thread (CPU 0)</td><td>10.4</td><td>10.2</td><td>10.1</td></tr>
+<tr><td>2 threads, SMT siblings (CPUs 0, 1)</td><td>21.8</td><td>27.3</td><td>27.1</td></tr>
+<tr><td>2 threads, two cores (CPUs 0, 2)</td><td>10.8</td><td>85.5</td><td>83.8</td></tr>
+<tr><td>4 threads (both cores + SMT)</td><td>22.1</td><td>166.6</td><td>150.8</td></tr>
+<tr><td>6 threads (+ LP E-cores)</td><td>21.7</td><td>207.0</td><td>202.9</td></tr>
+</table>
+<p>With one thread the layout doesn't matter: an uncontended atomic increment costs about 10 ns
+(a locked instruction at 1.9 GHz). Two threads on different cores with padded counters each keep
+that 10.8 ns, so they get perfect scaling. Put the same two counters in one line and each
+increment costs 85.5 ns, <b>8 times slower</b>, the same as if both threads incremented a single
+shared counter (83.8 ns). Every increment needs the line in the Modified state in its own core,
+so the line moves back and forth between the two cores' L2s on almost every operation. The
+hardware tracks ownership per 64-byte line and doesn't care that the threads use different
+bytes. With 4 and 6 threads the cost per increment keeps rising (167 and 207 ns), because more
+cores queue for the same line.</p>
+<p>The SMT pair is the control: two hyperthreads of one core share its L1, so there is no line to
+move. Their padded cost doubles (21.8 ns) simply because they take turns on one core, and false
+sharing adds only 25% on top of that. False sharing is a cross-core effect, which is also why the
+padded 4- and 6-thread rows stay at 22 ns: each pair of hyperthreads shares a core, but no line
+ever moves.</p>
+<p class="noindent"><img src="PLOTS/4a_counter_false_sharing.png" width="624"></p>
+<p class="caption">Figure G. Cost per atomic increment with padded, packed (false sharing) and
+shared (true sharing) counters, for different thread placements. Log scale; whiskers are min-max
+over 3 runs.</p>
+
+<h2>False Sharing Inside the Table</h2>
+<p>Figure H shows the same effect inside the hash table. The striped table normally places each
+stripe lock on its own cache line. The packed variant puts the locks back to back. A spinlock is
+4 bytes, so 16 spinlocks share each line, and with 16 stripes all of them fit in one line.
+Nothing else changes: the same stripes protect the same buckets, and no two threads ever hold
+the same lock more often than before.</p>
+<p>At 1 thread padded and packed run at the same speed (20.0 and 19.9 million mixed operations
+per second with 16 spinlock stripes), so packing costs nothing in itself. With 2 threads on two
+cores, the packed table drops to 11.0 million while the padded table rises to 25.1. Packing has
+turned 16 independent locks into one cache line that every operation must own twice, once to
+acquire and once to release. That makes the 16-stripe packed table slower at 2 threads than at
+1. With 256 spinlock stripes, packing leaves 16 lines of 16 locks each, and the loss is smaller
+but still 27% at 4 threads (40.3 to 29.6 million operations per second). The mutex table is much
+less sensitive: a std::mutex is 40 bytes, so at most two share a line, and at 256 stripes padded
+and packed are within noise (26.3 and 26.8). With 16 stripes the packed mutex table still loses
+17 to 25% on the mixed workload at 2 to 4 threads.</p>
+<p>Notice that padding matters more for the faster lock. The spinlock table's critical sections
+are short enough that lock-line transfers are most of the cost of an operation, so making those
+transfers unnecessary is where its advantage comes from.</p>
+
+<h2>A Global Size Counter</h2>
+<p>A natural feature to add to a concurrent table is an atomic size counter, updated by every
+successful insert and erase. It looks harmless: one relaxed atomic add, done while the stripe
+lock is already held. Figure H shows what it costs. On the update-heavy workload with 256 padded spinlock stripes, the counter
+cuts throughput by 38% at 2 and 4 threads (28.7 to 17.7 and 29.2 to 18.1 million operations per
+second), and the table no longer scales at all past 1 thread. On the mixed workload, where only
+30% of the operations write, it costs 12 to 13%. With mutex stripes it costs 28 to 30% on
+update-heavy. The counter is a single cache line written by every update on every core: exactly
+the true-sharing case from Figure G, put back into a table that striping had made scalable. And
+because the add happens inside the critical section, each line transfer (80 ns or more across
+cores) also stretches the time the stripe lock is held. The
+table in this project keeps per-stripe counts in padded slots, updated under the stripe lock,
+and sums them when asked. That makes size() slower and only approximate under concurrent
+updates, and is usually the right trade.</p>
+<p class="noindent"><img src="PLOTS/4b_table_false_sharing.png" width="624"></p>
+<p class="caption">Figure H. Update-heavy (left) and mixed 70/30 (right) throughput with padded
+and packed stripe locks, and with a global atomic size counter, n = 10^5.</p>
+<h1>AI-Resilience Checkpoint</h1>
+<p>Concurrency bugs are a good place for AI-generated code to go wrong, because the broken
+version usually looks reasonable, compiles cleanly, passes a quick test and even passes a race
+detector. I built two such bugs into the program as switchable variants, so that the tests can
+be shown to catch them, and found a third, real one in my own benchmark.</p>
+
+<h2>Check-Then-Act</h2>
+<p>Suppose the table only offers find() and an insert() that doesn't check for duplicates, and
+someone needs insert-if-absent. The obvious code is</p>
+<p class="code">if (!table.find(k)) table.insert_nocheck(k);</p>
+<p>Both calls are individually correct: each one takes the right stripe lock. But the lock is
+released between them, so two threads can both see "absent" and both insert k, and the table
+ends up with k twice, breaking invariant I2. This is the classic check-then-act race, and an AI
+assistant asked to "add insert-if-absent" to a table with such an API can easily produce it,
+because each line looks correctly synchronized.</p>
+<p>Figure I shows how often it happens. Each thread makes 100,000 attempts on a key space of 64
+to 65,536 keys, with 64 stripes. There are no erases, so each key can race only once, when it is
+first inserted: after that every find sees it. Even so, at 4 or more threads almost every run
+ended with duplicates (up to 6), and at 6 threads 19 of 20 runs did. With one thread there are
+never any, which is the control. The window is a few nanoseconds wide, so the duplicates are
+rare per attempt, and a test with fewer threads or fewer runs would often pass.</p>
+<p>The important result is in the ThreadSanitizer table above: <b>TSan reported nothing</b> for
+this bug in 6 of 6 runs, while validation caught duplicates in all 6. There is no data race in
+TSan's sense. Every access to the chain happens under the stripe lock, so every pair of
+conflicting accesses is ordered by that lock. The bug is in atomicity, not in memory access
+ordering: two critical sections that should have been one. Only a check of the semantics (no
+duplicates, sizes that add up) can see it. The correct table's insert() does the duplicate
+search and the link in a single critical section.</p>
+<p class="noindent"><img src="PLOTS/5a_racy_insert.png" width="624"></p>
+<p class="caption">Figure I. Check-then-act insert-if-absent: duplicate keys left in the table
+(left; median and min-max over 5 seeds) and the number of runs that ended with at least one
+duplicate (right), against threads and key-space size.</p>
+
+<h2>An Unlocked Reader</h2>
+<p>The opposite mistake is to "optimize" find() by skipping the lock, on the reasoning that a
+reader doesn't change anything, and an aligned 8-byte pointer load can't tear. In this variant
+one thread inserts and erases while three threads call find_unlocked(). The stress test checks
+every value find returns, and the table's invariants afterwards, and it <b>passed all 6 runs</b>.
+TSan, though, flagged it every time: 42 warnings in 6 runs. Every one is a read in
+find_unlocked() racing with the writer, either with insert() linking a node into the chain or
+with the writer allocating and filling in that node just before.</p>
+<p>This bug is real even though the test passed. Without the lock, nothing orders the writer's
+stores to a new node (key, value, next) before its store to the bucket head, as seen by the
+reader. On x86, stores become visible in program order and the compiler happened not to reorder
+these, which is why the test saw no wrong values. On a weaker memory model (ARM), or after a
+compiler change, a reader can follow the new head pointer and read a node whose key or next
+field isn't there yet. Worse, it breaks the memory-safety argument above: a reader with no lock
+can be in the middle of a chain when the writer erases a node and its pool reuses it for a
+different key, so the reader follows a recycled node. A lock-free reader needs atomics with
+release/acquire ordering and a safe memory-reclamation scheme (epochs or hazard pointers), not
+just a missing lock.</p>
+<p>The two pitfalls together are the main lesson of this section. A race detector finds data
+races, not atomicity violations. A stress test finds wrong results, not races that happen to be
+harmless on this CPU. Each tool misses a bug the other catches, so I used both.</p>
+
+<h2>A Benchmark Bug</h2>
+<p>The third example was a real bug, in my own benchmark rather than in the table. Insert-only
+runs in rounds: the main thread clears the table, then the workers insert fresh keys. The first
+version's clear() returned every node to thread 0's pool, so before each round the other threads'
+pools had to allocate new, never-touched node memory. Those threads then took first-touch page
+faults inside the timed region, which thread 0 never did. Thread 0's pool also grew without bound,
+since every round's nodes ended up there. Nothing failed: the table was correct and every run passed
+validation. It only showed up as a measurement that looked wrong (insert-only not scaling at
+all), and when I checked how the benchmark spent its time.</p>
+<p>The fix hands the recycled nodes back out from thread 0's pool before each round and writes
+every reserved node once before timing starts. Since the fix changed the code that produced the
+insert-only data, I moved the first campaign's file to a superseded folder and re-ran the whole
+scaling experiment, so that every figure comes from one build. The fix turned out to make little
+difference: striped insert-only at n = 10^5 went from 19.5 / 17.6 / 17.8 to 17.7 / 17.9 / 17.4
+million operations per second at 1 / 2 / 4 threads. So the page faults weren't why insert-only
+didn't scale, and the coherence explanation in the scaling section is what remains. Both
+outcomes are useful: a benchmark that does extra work only on some threads produces scaling
+numbers that look like a property of the data structure, and an AI assistant, or a person, that
+writes per-thread pools without asking where freed memory goes would not notice.</p>
+
+<h1>Conclusion</h1>
+<p>A single global lock is the right baseline and the wrong design. It costs almost nothing
+with one thread, and with more threads it doesn't just stop scaling, it gets slower: one third
+of the 1-thread throughput at 2 threads, an eighth at 6, with p99 latencies of 10 to 25 µs.
+Every operation has to pull the lock line and the data behind it from another core, and a
+contended std::mutex adds kernel sleeps and wake-ups. Lock striping with 256 padded locks
+removes nearly all lock waiting. It gives 1.5 to 2 times on two cores, 2.6 to 3 times with
+hyperthreads on lookups, and is 5 to 8 times faster than the coarse table at 4 threads.</p>
+<p>What limits striping on this machine isn't waiting but coherence. Median per-operation latency rises
+by about 40 to 50% when a second core joins, because lock lines, bucket lines and nodes are now often
+dirty in the other core's cache. Write-heavy workloads suffer most, and the insert-only workload
+doesn't scale at all at medium sizes. Amdahl's law fits the 2-thread results with "serial
+fractions" of 0 to 37%, but that fraction is a coherence tax spread over every operation, not
+serial code. The coherence experiments make that cost concrete: an atomic increment costs 10.8 ns
+on its own line and 85.5 ns when another core writes the same line, whether the two threads share
+the variable or only the line. Packing 16 spinlocks into one line halves the throughput of a
+16-stripe table, and a global atomic size counter cuts update throughput by 38% and stops the
+table from scaling. Padding and per-stripe counters fix both.</p>
+<p>The lock type matters as much as the stripe count. Simple spinlocks were the fastest at 1 to
+4 threads and the least sensitive to key skew, but they collapse and become unpredictable when
+slow E-cores hold locks. std::shared_mutex helped neither readers (their shared acquire still
+writes the lock line) nor writers (glibc prefers readers, so a global reader-writer lock had p99
+latencies up to 153 µs on the mixed workload).</p>
+<p>On correctness, the randomized stress tests (162 runs, 130 million checked operations) and
+ThreadSanitizer passed the real table. The checkpoint showed that each tool misses a bug the other
+catches: TSan can't see a check-then-act atomicity bug that leaves duplicate keys, and stress
+tests can't see an unlocked read that happens to work on x86.</p>
+<p>The main limitations are these:</p>
+<ul>
+<li>Hardware counters were unavailable, so LLC misses, cycles and coherence events are inferred
+from timing, layout and placement experiments, not counted.</li>
+<li>Only six CPUs were available: two P-cores with hyperthreads and two low-power E-cores. There
+are no 8- or 16-thread results, and above 2 threads the added hardware isn't equivalent cores,
+which limits the Amdahl analysis.</li>
+<li>The campaign ran on battery with the power-saver profile, at 1.8 to 1.9 GHz. 6-thread results
+varied by up to 3 times between campaigns.</li>
+<li>Race detection used ThreadSanitizer only (under setarch -R), because Helgrind isn't
+installed.</li>
+<li>The table doesn't resize, and I didn't implement a lock-free variant.</li>
+</ul>
+
+<h1>Honest AI Usage</h1>
+<p>Claude (Anthropic, through Claude Code) did most of the hands-on work for this project. It
+wrote the hash table, the three lock types, the benchmark, stress-test and false-sharing modes,
+the run, analysis and plotting scripts, ran the measurement campaign, and drafted the
+methodology document and this report. The two pitfall variants in the checkpoint were written on
+purpose to show what each test can and can't catch. The benchmark bug described above was in
+Claude's own first version of the insert-only benchmark. Claude found it while checking why
+insert-only didn't scale, fixed it, and re-ran the scaling experiment. Every number in this
+report comes from the raw CSV files through the analysis scripts. The code, raw data and scripts
+are in the repository, so every figure can be reproduced with one command.</p>
+
+</body>
+</html>

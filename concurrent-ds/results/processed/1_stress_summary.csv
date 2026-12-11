@@ -1,0 +1,7 @@
+lock,mode,runs,passed,ops,return_mismatches,state_mismatches,duplicates
+mutex,disjoint,27,27,21600000,0,0,0
+mutex,shared,27,27,21600000,0,0,0
+rw,disjoint,27,27,21600000,0,0,0
+rw,shared,27,27,21600000,0,0,0
+spin,disjoint,27,27,21600000,0,0,0
+spin,shared,27,27,21600000,0,0,0

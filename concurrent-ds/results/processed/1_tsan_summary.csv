@@ -1,0 +1,5 @@
+mode,runs,runs_with_warnings,warnings_total,validation_failed
+disjoint,6,0,0,0
+racy_insert,6,0,0,6
+shared,6,0,0,0
+unlocked_find,6,6,42,0

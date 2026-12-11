@@ -1,0 +1,370 @@
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Write of size 8 at 0x7250000000f0 by thread T1 (mutexes: write M0):
+    #0 Table<MutexL>::insert(Node*) src/cht.cpp:152 (cht_tsan+0x9918) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:468 (cht_tsan+0x9918)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9918)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9918)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9918)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9918)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9918)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous read of size 8 at 0x7250000000f0 by thread T2:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0x9d3c) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d3c)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d3c)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d3c)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d3c)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d3c)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d3c)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 512 at 0x725000000000 allocated by main thread:
+    #0 aligned_alloc ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:822 (libtsan.so.2+0x545b3) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Table<MutexL>::Table(unsigned long, unsigned long, bool, bool) src/cht.cpp:123 (cht_tsan+0x1ee22) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 stress<MutexL> src/cht.cpp:427 (cht_tsan+0x108d3) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #4 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #5 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Mutex M0 (0x722000000000) created at:
+    #0 pthread_mutex_lock ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1341 (libtsan.so.2+0x59a13) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 __gthread_mutex_lock /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h:749 (cht_tsan+0x9b62) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 std::mutex::lock() /usr/include/c++/13/bits/std_mutex.h:113 (cht_tsan+0x9b62)
+    #3 MutexL::lock() src/cht.cpp:70 (cht_tsan+0x9b62)
+    #4 Table<MutexL>::erase(unsigned long) src/cht.cpp:160 (cht_tsan+0x9b62)
+    #5 operator() src/cht.cpp:469 (cht_tsan+0x9b62)
+    #6 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9b62)
+    #7 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9b62)
+    #8 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9b62)
+    #9 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9b62)
+    #10 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9b62)
+    #11 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T2 (tid=2946451, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:152 in Table<MutexL>::insert(Node*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000000 by thread T3:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0x9d51) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d51)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d51)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d51)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d51)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d51)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d51)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000000 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946452, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000010 by thread T3:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0x9d60) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d60)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d60)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d60)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d60)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d60)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d60)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000010 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946452, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:180 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000008 by thread T3:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0x9d77) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d77)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d77)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d77)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d77)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d77)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d77)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000008 by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T3 (tid=2946452, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000018 by thread T4:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0x9d51) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d51)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d51)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d51)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d51)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d51)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d51)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000018 by thread T1:
+    #0 operator() src/cht.cpp:468 (cht_tsan+0x97d0) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x97d0)
+    #2 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x97d0)
+    #3 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x97d0)
+    #4 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x97d0)
+    #5 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x97d0)
+    #6 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T4 (tid=2946453, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000038 by thread T4:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:181 (cht_tsan+0x9d77) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d77)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d77)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d77)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d77)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d77)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d77)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000038 by thread T1:
+    #0 operator() src/cht.cpp:468 (cht_tsan+0x97dd) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x97dd)
+    #2 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x97dd)
+    #3 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x97dd)
+    #4 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x97dd)
+    #5 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x97dd)
+    #6 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T4 (tid=2946453, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:181 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=2946448)
+  Read of size 8 at 0x72c800000028 by thread T2:
+    #0 Table<MutexL>::find_unlocked(unsigned long, unsigned long*) src/cht.cpp:180 (cht_tsan+0x9d60) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:470 (cht_tsan+0x9d60)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9d60)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9d60)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9d60)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9d60)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9d60)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Previous write of size 8 at 0x72c800000028 by thread T1 (mutexes: write M0):
+    #0 Table<MutexL>::insert(Node*) src/cht.cpp:152 (cht_tsan+0x98f4) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #1 operator() src/cht.cpp:468 (cht_tsan+0x98f4)
+    #2 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x98f4)
+    #3 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x98f4)
+    #4 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x98f4)
+    #5 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x98f4)
+    #6 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x98f4)
+    #7 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Location is heap block of size 98304 at 0x72c800000000 allocated by thread T1:
+    #0 operator new[](unsigned long) ../../../../src/libsanitizer/tsan/tsan_new_delete.cpp:70 (libtsan.so.2+0xa70fe) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 Pool::get() src/cht.cpp:98 (cht_tsan+0x9977) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 operator() src/cht.cpp:468 (cht_tsan+0x9977)
+    #3 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9977)
+    #4 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9977)
+    #5 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9977)
+    #6 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9977)
+    #7 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9977)
+    #8 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Mutex M0 (0x722000000000) created at:
+    #0 pthread_mutex_lock ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1341 (libtsan.so.2+0x59a13) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 __gthread_mutex_lock /usr/include/x86_64-linux-gnu/c++/13/bits/gthr-default.h:749 (cht_tsan+0x9b62) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #2 std::mutex::lock() /usr/include/c++/13/bits/std_mutex.h:113 (cht_tsan+0x9b62)
+    #3 MutexL::lock() src/cht.cpp:70 (cht_tsan+0x9b62)
+    #4 Table<MutexL>::erase(unsigned long) src/cht.cpp:160 (cht_tsan+0x9b62)
+    #5 operator() src/cht.cpp:469 (cht_tsan+0x9b62)
+    #6 __invoke_impl<void, stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:61 (cht_tsan+0x9b62)
+    #7 __invoke<stress<MutexL>(const Opts&)::<lambda(int)>, int> /usr/include/c++/13/bits/invoke.h:96 (cht_tsan+0x9b62)
+    #8 _M_invoke<0, 1> /usr/include/c++/13/bits/std_thread.h:292 (cht_tsan+0x9b62)
+    #9 operator() /usr/include/c++/13/bits/std_thread.h:299 (cht_tsan+0x9b62)
+    #10 _M_run /usr/include/c++/13/bits/std_thread.h:244 (cht_tsan+0x9b62)
+    #11 <null> <null> (libstdc++.so.6+0xecdb3) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+
+  Thread T2 (tid=2946451, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+  Thread T1 (tid=2946450, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x5ac1a) (BuildId: 2a13a7710e361d06f7babbea53065ca2be93f738)
+    #1 std::thread::_M_start_thread(std::unique_ptr<std::thread::_State, std::default_delete<std::thread::_State> >, void (*)()) <null> (libstdc++.so.6+0xeceb0) (BuildId: 753c6c8608b61d4e67be8f0c890e03e0aa046b8b)
+    #2 StressF<MutexL>::run(Opts const&) src/cht.cpp:549 (cht_tsan+0x19c6f) (BuildId: f6ebb6a1d26dc9e18dd0823f6ad3715ade2b7b8c)
+    #3 dispatch<StressF> src/cht.cpp:543 (cht_tsan+0x19c6f)
+    #4 main src/cht.cpp:556 (cht_tsan+0x19c6f)
+
+SUMMARY: ThreadSanitizer: data race src/cht.cpp:180 in Table<MutexL>::find_unlocked(unsigned long, unsigned long*)
+==================
+ThreadSanitizer: reported 7 warnings
