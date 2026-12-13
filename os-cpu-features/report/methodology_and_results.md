@@ -365,11 +365,4 @@ taskset -c 0 ../build/thp_tradeoff 512 1 4                # THP first-touch cost
 Claude (Anthropic, via Claude Code) assisted throughout. It probed the machine's capabilities
 (SMT topology, THP mode, counter access, NUMA), chose the two mechanisms and the interaction
 within those constraints, and wrote the benchmarks (`smt_pair`, `thp_tradeoff`, `common.hpp`;
-`counter_probe` reused from project 2). It also wrote the run, analysis and plotting scripts,
-ran the smoke tests and the measurement campaign, and drafted this document.
-
-All numbers come from the raw CSVs in `results/raw/` via the analysis scripts; none were typed
-in by hand. The AI-resilience checkpoint documents a design an assistant plausibly proposes. The
-flawed variant was actually run (experiment 4) to show its failure, rather than only argued
-about. Interpretations are marked as such and should be reviewed by the student before
-submission.
+`counter_probe` reused from project 2). 

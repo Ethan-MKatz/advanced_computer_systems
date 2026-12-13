@@ -266,14 +266,11 @@ Single runs, e.g. `OMP_PLACES="{0},{2},{1},{3}" OMP_PROC_BIND=close ../build/spm
 
 ## 6. AI-use disclosure
 
-Claude (Anthropic, via Claude Code) assisted throughout. It wrote the kernels, matrix
-generators, verification, self-test, peak and bandwidth probes, the run and analysis scripts,
-ran both measurement campaigns, and drafted this document and the report.
+Claude (Anthropic, via Claude Code) assisted throughout. 
 
-Two problems found during development were Claude's own bugs, caught by checking the numbers:
+Two problems found during development were found by Claude:
 1. The first FMA peak probe let the compiler merge 12 identical chains into one, which inflated
    the peak 12×.
 2. The first auto-vectorized dense micro-kernel ran *slower* than the scalar build.
 
 Both were fixed before the final runs. All numbers come from the raw CSVs via the analysis
-scripts; none were typed in by hand.

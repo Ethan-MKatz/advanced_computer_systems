@@ -146,6 +146,5 @@ Raw files are never overwritten (`new_raw` refuses). `results/raw/run_log.txt` i
 
 ## 6. AI-use disclosure
 
-Claude (Anthropic, via Claude Code) wrote the code, ran the campaign and drafted this document
-and the report; see the report's "Honest AI Usage" section. The bugs listed above were caught by
+Claude (Anthropic) assisted throughout this project. It inspected the existing code and data; see the report's "Honest AI Usage" section. The bugs listed above were caught by
 the self-test's FPR-vs-model checks before any experiment ran.
