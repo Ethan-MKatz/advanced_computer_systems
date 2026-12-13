@@ -346,7 +346,7 @@ every row records how many huge-page KiB were actually obtained.
 ```bash
 cd os-cpu-features/scripts
 ./run_all.sh                            # build, env record, experiments 1-4 (~11 min), env record
-../../.venv/bin/python analyze_all.py   # processed summaries + 10 plots
+../../../.venv/bin/python analyze_all.py   # processed summaries + 10 plots
 ```
 
 Per experiment: `run_1_smt.sh`, `run_2a_thp_reach.sh`, `run_2b_thp_tradeoff.sh`,

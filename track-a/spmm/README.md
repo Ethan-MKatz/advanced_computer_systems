@@ -32,5 +32,5 @@ report/     methodology_and_results.md, ACS Report 5 (PDF + DOCX), source/ (repo
 Reproduce (refuses to overwrite existing raw files):
 
 ```bash
-cd scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+cd scripts && ./run_all.sh && ../../../.venv/bin/python analyze_all.py
 ```

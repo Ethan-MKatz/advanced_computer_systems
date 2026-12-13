@@ -259,7 +259,7 @@ FLOPs (same nnz, same verification), rather than accepted because they looked op
 ```bash
 cd spmm/scripts
 ./run_all.sh                            # build, self-tests, experiments 1-6, BLAS context (~20 min)
-../../.venv/bin/python analyze_all.py   # summaries + 13 plots
+../../../.venv/bin/python analyze_all.py   # summaries + 13 plots
 ```
 Single runs, e.g. `OMP_PLACES="{0},{2},{1},{3}" OMP_PROC_BIND=close ../build/spmm_simd --kernel csr
 --density 0.01 --threads 4`; `--kernel selftest` runs the correctness suite.

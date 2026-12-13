@@ -34,5 +34,5 @@ README there and the report's "A Benchmark Bug" section); the analysis does not 
 Reproduce (about 25 minutes; refuses to overwrite existing raw files):
 
 ```bash
-cd scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+cd scripts && ./run_all.sh && ../../../.venv/bin/python analyze_all.py
 ```

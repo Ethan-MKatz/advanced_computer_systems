@@ -139,7 +139,7 @@ parsing (analysis parses the raw file robustly; the source no longer emits comma
 ## 5. Reproduction
 
 ```bash
-cd scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py   # ~45 min
+cd scripts && ./run_all.sh && ../../../.venv/bin/python analyze_all.py   # ~45 min
 ```
 `run_all.sh` builds, records the environment, runs `run_1`..`run_7`, records the environment again.
 Raw files are never overwritten (`new_raw` refuses). `results/raw/run_log.txt` is the campaign log.

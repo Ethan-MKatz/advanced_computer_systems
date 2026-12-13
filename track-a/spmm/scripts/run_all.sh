@@ -9,5 +9,5 @@ cd "$(dirname "$0")"
 ./run_4_working_set.sh
 ./run_5_roofline.sh
 ./run_6_pitfall.sh
-../../.venv/bin/python run_blas_context.py
+../../../.venv/bin/python run_blas_context.py
 ./collect_env.sh

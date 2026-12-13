@@ -33,7 +33,7 @@ report/     methodology_and_results.md, ACS Report 4 (PDF + DOCX), source/ (repo
 Reproduce (about 11 min of measurements; refuses to overwrite existing raw files):
 
 ```bash
-cd scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
+cd scripts && ./run_all.sh && ../../../.venv/bin/python analyze_all.py
 ```
 
 Details, results and limitations: [report/methodology_and_results.md](report/methodology_and_results.md).

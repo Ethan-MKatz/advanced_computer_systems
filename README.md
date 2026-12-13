@@ -33,49 +33,12 @@ I/O; no raw device or partition is ever benchmarked.
 - Methodology: [ssd/report/methodology.md](ssd/report/methodology.md)
 - Plot manifest: [ssd/results/plots/MANIFEST.md](ssd/results/plots/MANIFEST.md)
 
-### 4. Advanced OS and CPU Feature Exploration (A1): [`os-cpu-features/`](os-cpu-features/)
-Two mechanisms plus their interaction: SMT (hyperthread) interference measured against an
-other-core control, transparent huge pages (translation reach, fault cost and tail latency,
-memory bloat), and SMT × huge pages: a sibling's TLB pressure slows a 4 KiB-page victim by up to
-32 %, while a huge-page victim is immune. Includes an AI-resilience checkpoint (unpinned
-co-runner, frequency confound). 10 plots; OS statistics replace the unavailable counters.
-- Methodology, results and limitations: [os-cpu-features/report/methodology_and_results.md](os-cpu-features/report/methodology_and_results.md)
-- Plot manifest: [os-cpu-features/results/plots/MANIFEST.md](os-cpu-features/results/plots/MANIFEST.md)
-- Report: `os-cpu-features/report/ACS Report 4_ Advanced OS and CPU Feature Exploration.pdf`
+## Track A Projects (A1-A4): [`track-a/`](track-a/)
 
-### 5. Dense vs. Sparse Matrix Multiplication (A2): [`spmm/`](spmm/)
-Our own dense GEMM (AVX2 6x16 micro-kernel) and CSR/CSC SpMM kernels, each in scalar, SIMD,
-multithreaded and SIMD+MT builds, all checked against a double-precision reference. Measures
-break-even density (~36-44 %), working-set transitions and tiling, a roofline against measured
-FMA peak and triad bandwidth, conversion-cost amortization, and an AI-resilience checkpoint
-(column-major B makes "optimized" SpMM 6-17x slower; a static schedule loses 1.5-1.7x on skewed rows).
-OpenBLAS is used for performance context only. The optional GPU part was skipped (no discrete GPU).
-- Methodology, results and limitations: [spmm/report/methodology_and_results.md](spmm/report/methodology_and_results.md)
-- Plot manifest: [spmm/results/plots/MANIFEST.md](spmm/results/plots/MANIFEST.md)
-- Report: `spmm/report/ACS Report 5_ Dense vs. Sparse Matrix Multiplication.pdf`
-
-### 6. Approximate Membership Filters (A3): [`membership-filters/`](membership-filters/)
-A blocked Bloom filter (baseline), an XOR filter (static) and a cuckoo filter (dynamic, with delete),
-all implemented from scratch with bit-packed 1-16-bit fingerprints. Measures bits per entry vs.
-achieved FPR (XOR 8.6 bits/key for 0.78%), lookup throughput and p50-p99.9 latency vs. negative
-share, cache and huge-page effects (16K-32M keys), cuckoo insert/delete cost and evictions vs. load
-factor, read-only thread scaling, and an AI-resilience checkpoint (lost fingerprints on failed
-inserts, deleting non-members, double-hashed Bloom bits, 32-bit key universes).
-- Methodology, results and limitations: [membership-filters/report/methodology_and_results.md](membership-filters/report/methodology_and_results.md)
-- Plot manifest: [membership-filters/results/plots/MANIFEST.md](membership-filters/results/plots/MANIFEST.md)
-- Report: `membership-filters/report/ACS Report 6_ Approximate Membership Filters.pdf`
-
-### 7. Concurrent Data Structures and Memory Coherence (A4): [`concurrent-ds/`](concurrent-ds/)
-A separate-chaining hash table (find/insert/erase on uint64 keys) with a coarse-grained baseline
-(one global mutex or rwlock) and lock striping (256 padded mutex, spinlock or rwlock stripes).
-Randomized stress tests against sequential references and ThreadSanitizer; throughput, speedup,
-Amdahl and p50/p99 latency for lookup/insert/update/mixed workloads at 10^4-10^6 keys and 1-6
-threads; stripe-count and Zipf-skew sweeps; false sharing (padded vs packed counters and stripe
-locks, a global size counter); and an AI-resilience checkpoint (check-then-act duplicates that TSan
-misses, an unlocked reader that stress tests miss).
-- Methodology, results and limitations: [concurrent-ds/report/methodology_and_results.md](concurrent-ds/report/methodology_and_results.md)
-- Plot manifest: [concurrent-ds/results/plots/MANIFEST.md](concurrent-ds/results/plots/MANIFEST.md)
-- Report: `concurrent-ds/report/ACS Report 7_ Concurrent Data Structures and Memory Coherence.pdf`
+Projects 4-7 (Track A: A1 Advanced OS and CPU Feature Exploration, A2 Dense vs. Sparse Matrix
+Multiplication, A3 Approximate Membership Filters, A4 Concurrent Data Structures and Memory
+Coherence) are in their own folder, with their own overview, reports and reproduction steps:
+[track-a/README.md](track-a/README.md).
 
 ## Repository layout
 
@@ -99,18 +62,10 @@ Python analysis uses the virtual environment in `.venv/` (pandas, NumPy, Matplot
 cd cache-memory/scripts && ./build.sh && ./run_all_new.sh && ../../.venv/bin/python analyze_all.py
 # Project 3 (SSD): ~80 min of fio runs against ssd/testfile/fio_testfile.bin
 cd ssd/scripts && ./run_all.sh
-# Project 4 (os-cpu-features): ~11 min of pinned pair benchmarks
-cd os-cpu-features/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
-# Project 5 (spmm): builds scalar and SIMD binaries, self-tests, then runs all experiments
-cd spmm/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
-# Project 6 (membership-filters): ~45 min; self-test, then experiments 2-7
-cd membership-filters/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
-# Project 7 (concurrent-ds): ~25 min; stress tests + TSan, then experiments 2-5
-cd concurrent-ds/scripts && ./run_all.sh && ../../.venv/bin/python analyze_all.py
 ```
 
 ## Notes
 
-- Results depend on CPU core type, frequency, power state and background load. Projects 2-7
+- Results depend on CPU core type, frequency, power state and background load. Projects 2-3
   record these per run; project 1 did not pin CPUs or record power state (see its methodology).
 - Compiled binaries, the Python virtual environment and the SSD test file are git-ignored.

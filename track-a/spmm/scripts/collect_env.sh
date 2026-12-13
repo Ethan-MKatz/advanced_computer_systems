@@ -15,6 +15,6 @@ OUT="$RAW/environment_$(date +%Y%m%d_%H%M%S).txt"
     echo "## power"; echo "AC online=$(ac_online) battery=$(cat /sys/class/power_supply/BAT0/capacity)%"
     echo "## memory"; free -h
     echo "## load"; uptime
-    echo "## reference BLAS (context only)"; ../../.venv/bin/python -c "import numpy; print('numpy', numpy.__version__); numpy.show_config()" 2>&1 | grep -i -E "numpy|openblas config" | head -3
+    echo "## reference BLAS (context only)"; ../../../.venv/bin/python -c "import numpy; print('numpy', numpy.__version__); numpy.show_config()" 2>&1 | grep -i -E "numpy|openblas config" | head -3
 } > "$OUT" 2>&1
 echo "$OUT"
